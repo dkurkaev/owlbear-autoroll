@@ -32,7 +32,7 @@ export const store = {
   },
 };
 export const logKey = () => `qf-log-${OBR.room.id}`;
-export const actorKey = () => `qf-actor-${OBR.room.id}`;
+export const actorKey = () => `qf-actor-${OBR.room.id}-${OBR.player.id}`;
 export const NOTIFY_KEY = "qf-notify";
 export const LOG_MAX = 80;
 

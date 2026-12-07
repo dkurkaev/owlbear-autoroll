@@ -71,7 +71,9 @@ function num(v) {
 
 export const signed = (n) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
 export const modOf = (score) => Math.floor((score - 10) / 2);
-export const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+// ID записей не берут числа из генератора кубиков.
+export const uid = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${performance.now().toString(36).replace(".", "")}`;
 
 export function abilityKey(s) {
   const k = lower(s);
@@ -627,10 +629,12 @@ function execute(run, act, targets, mode) {
   entry.lines.push({ pub: act.effect || "использует", open: true });
 }
 
-function riderTerms(run) {
+/** Бонусный урон (Скрытая атака и т.п.) к первому попаданию; без своего типа — тип оружия. */
+function riderTerms(run, act) {
   if (run.ridersUsed || !run.riders.length) return [];
   run.ridersUsed = true;
-  return run.riders.flatMap((r) => r.terms);
+  const base = act.terms?.find((t) => t.type)?.type || "";
+  return run.riders.flatMap((r) => r.terms.map((t) => (t.type ? t : { ...t, type: base })));
 }
 
 function doAttack(run, act, tgts, mode) {
@@ -654,7 +658,7 @@ function doAttack(run, act, tgts, mode) {
       let pub = `${who}атака ${rollTxt}`;
       let detail = "";
       if (act.terms) {
-        const dmg = rollTerms([...act.terms, ...riderTerms(run)], { crit, rng });
+        const dmg = rollTerms([...act.terms, ...riderTerms(run, act)], { crit, rng });
         pub += ` · урон ${fmtGroups(dmg.groups)}`;
         detail = dmg.text;
       }
@@ -670,7 +674,7 @@ function doAttack(run, act, tgts, mode) {
       continue;
     }
     if (act.terms) {
-      const dmg = rollTerms([...act.terms, ...riderTerms(run)], { crit, rng });
+      const dmg = rollTerms([...act.terms, ...riderTerms(run, act)], { crit, rng });
       hitTarget(run, t, dmg, crit, `${rollTxt} — попал`, ` · КД ${t.sheet.ac}`);
     } else {
       entry.lines.push({ pub: `${t.name}: ${rollTxt} — попал`, priv: ` · КД ${t.sheet.ac}`, open });

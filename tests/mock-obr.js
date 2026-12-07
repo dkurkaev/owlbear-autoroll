@@ -16,11 +16,12 @@ const token = (id, name, x, y, extra = {}) => ({
 });
 const DEFAULT = () => ({
   items: [
-    token("hero", "Мой персонаж", 150, 150, { createdUserId: "pl-1" }),
-    token("gob1", "Goblin", 450, 150),
-    token("gob2", "Goblin", 600, 150),
-    token("gob3", "Goblin", 750, 150),
-    token("boss", "Скрытый босс", 900, 300, { visible: false }),
+    token("hero", "Bard", 150, 330, { createdUserId: "pl-1" }),
+    token("ally", "Rogue", 300, 130, { createdUserId: "pl-1" }),
+    token("gob1", "Goblin", 560, 120),
+    token("gob2", "Goblin", 560, 280),
+    token("gob3", "Goblin", 560, 440),
+    token("boss", "Dragon", 950, 140, { visible: false }),
   ],
   sceneMeta: {},
   perms: (params.get("perms") || "CHARACTER_UPDATE,CHARACTER_CREATE,TEXT_CREATE").split(","),

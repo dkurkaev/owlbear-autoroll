@@ -15,7 +15,7 @@ function labelSpec(c, gm) {
   const pct = cur / max;
   const bg = cur <= 0 ? "#7f1d1d" : pct <= 0.5 ? "#9a5b00" : "#1f6f3f";
   if (gm || c.sheet.type === "pc") {
-    let text = cur <= 0 ? `☠ 0/${max}` : `${cur}/${max}`;
+    let text = cur > 0 ? `${cur}/${max}` : c.sheet.type === "pc" ? `⚠ 0/${max}` : `☠ 0/${max}`;
     if (temp) text += ` +${temp}`;
     if (c.state.conc) text += " ◎";
     return { text, bg };
@@ -125,7 +125,7 @@ OBR.onReady(async () => {
         filter: { every: [{ key: "layer", value: "CHARACTER" }] },
       },
     ],
-    embed: { url: new URL("../menu.html", import.meta.url).href, height: 240 },
+    embed: { url: new URL("../menu.html", import.meta.url).href, height: 320 },
   });
   OBR.player.onChange((p) => {
     if (p.role !== role) {

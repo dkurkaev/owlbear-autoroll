@@ -6,6 +6,13 @@
   "description": "Автоброски — расширение Owlbear Rodeo для D&D 5e: атаки и заклинания с карты, броски и урон автоматически",
   "scripts": {
     "test": "node --test tests/",
-    "dev": "node dev-server.mjs"
+    "dev": "node dev-server.mjs",
+    "docs:screenshots": "node scripts/screenshots.mjs",
+    "docs:pdf": "node scripts/readme-pdf.mjs",
+    "docs": "npm run docs:screenshots && npm run docs:pdf"
+  },
+  "devDependencies": {
+    "marked": "12.0.2",
+    "puppeteer-core": "25.18.1"
   }
 }

@@ -135,7 +135,7 @@ summary { cursor: pointer; color: var(--fg2); }
 .menu-body { background: transparent; }
 #menu { padding: 6px 8px; font-size: 12px; }
 #menu .row { margin: 0 0 6px; }
-#menu .who { max-width: 150px; padding: 3px 6px; font-weight: 600; }
+#menu .who { max-width: 185px; padding: 3px 6px; font-weight: 600; }
 #menu .arrow { color: var(--fg2); }
 #menu .tgt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #menu .segs { margin: 0 0 6px; }
@@ -143,4 +143,4 @@ summary { cursor: pointer; color: var(--fg2); }
 #menu .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 #menu .act { min-height: 0; padding: 5px 7px; font-size: 12px; font-weight: 600; }
 #menu .riders { margin: 0 0 6px; }
-#menu .result { margin-top: 6px; padding: 5px 7px; border-radius: 6px; background: var(--chip); font-size: 11px; line-height: 1.35; }
+#menu .result { margin-top: 6px; padding: 5px 7px; border-radius: 6px; background: var(--chip); font-size: 11px; line-height: 1.35; max-height: 120px; overflow-y: auto; }

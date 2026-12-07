@@ -143,6 +143,15 @@ test("мультиатака и бонус «Кара» один раз с тр�
   assert.equal(r.states.f.slots[1], 1);
 });
 
+test("скрытая атака без типа получает тип оружия (важно для сопротивлений)", () => {
+  const rogue = mk({ name: "Тень", level: 5, ac: 15, hp: 38, dex: 18, riders: [{ name: "Скрытая атака", damage: "3d6" }],
+    actions: [{ name: "Рапира", attack: "dex", damage: "1d8+4 колющий" }] }, "r");
+  const golem = mk({ name: "Голем", type: "npc", ac: 10, hp: 100, resist: ["колющий"], actions: [] }, "x");
+  const r = E.performAction({ actor: rogue, targets: [golem], actionName: "Рапира", riders: [0], rng: rigged(20, 15, 8, 4, 6, 6, 6, 6, 6, 6) });
+  assert.equal(r.states.x.hp.cur, 100 - Math.floor((8 + 18) / 2)); // всё колющее → сопротивление ко всему
+  assert.match(r.entry.lines[0].pub, /13 урона \(колющий\) \[сопротивление\]/);
+});
+
 test("лечение себя, использования, ячейки заканчиваются", () => {
   const f = mk(FIGHTER, "f");
   f.state.hp.cur = 10;
