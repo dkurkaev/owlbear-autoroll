@@ -1,0 +1,11 @@
+{
+  "name": "owlbear-dnd-autoroll",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Автоброски — расширение Owlbear Rodeo для D&D 5e: атаки и заклинания с карты, броски и урон автоматически",
+  "scripts": {
+    "test": "node --test tests/",
+    "dev": "node dev-server.mjs"
+  }
+}

@@ -1,0 +1,20 @@
+[
+ {
+  "jsonType": "character",
+  "spells": {
+   "prepared": []
+  },
+  "data": "{\"jsonType\": \"character\", \"name\": {\"value\": \"Тень\"}, \"info\": {\"charClass\": {\"value\": \"Плут\"}, \"level\": {\"value\": 5}}, \"proficiency\": 3, \"stats\": {\"str\": {\"score\": 10}, \"dex\": {\"score\": 18}, \"con\": {\"score\": 14}, \"int\": {\"score\": 12}, \"wis\": {\"score\": 12}, \"cha\": {\"score\": 10}}, \"saves\": {\"dex\": {\"isProf\": true}, \"int\": {\"isProf\": true}}, \"skills\": {\"stealth\": {\"baseStat\": \"dex\", \"isProf\": 2}, \"perception\": {\"baseStat\": \"wis\", \"isProf\": 1}}, \"vitality\": {\"ac\": {\"value\": \"12+[DEX]\"}, \"hp-max\": {\"value\": 38}}, \"weaponsList\": [{\"name\": {\"value\": \"Рапира\"}, \"dmg\": {\"value\": \"1d8+[DEX]\"}, \"ability\": \"dex\", \"isProf\": true, \"dmgType\": {\"value\": \"Колющий\"}}, {\"name\": {\"value\": \"Короткий лук\"}, \"dmg\": {\"value\": \"1d6 + 4 / Колющий\"}, \"ability\": \"dex\", \"isProf\": true}]}"
+ },
+ {
+  "jsonType": "character",
+  "spells": {
+   "prepared": [
+    "x1",
+    "x2",
+    "x3"
+   ]
+  },
+  "data": "{\"jsonType\": \"character\", \"name\": {\"value\": \"Лютнист\"}, \"info\": {\"charClass\": {\"value\": \"Бард\"}, \"level\": {\"value\": 3}}, \"proficiency\": 2, \"stats\": {\"str\": {\"score\": 8}, \"dex\": {\"score\": 14}, \"con\": {\"score\": 12}, \"int\": {\"score\": 10}, \"wis\": {\"score\": 10}, \"cha\": {\"score\": 17}}, \"saves\": {\"dex\": {\"isProf\": true}, \"cha\": {\"isProf\": true}}, \"skills\": {\"performance\": {\"baseStat\": \"cha\", \"isProf\": 2}}, \"bonusesSkills\": {\"bard-joat\": {\"name\": \"bard-joat\", \"value\": {}}}, \"vitality\": {\"ac\": {\"value\": 13}, \"hp-max\": {\"value\": 21}, \"initiative\": {\"value\": 2}}, \"spells\": {\"slots-1\": {\"value\": 4}, \"slots-2\": {\"value\": 2}}, \"spellsInfo\": {\"base\": {\"code\": \"cha\"}, \"save\": {\"value\": \"\"}, \"mod\": {\"value\": \"\"}}, \"resources\": {\"r\": {\"name\": \"Вдохновение барда\", \"max\": 3}}, \"weaponsList\": [{\"name\": {\"value\": \"Рапира\"}, \"dmg\": {\"value\": \"1к8 + 2 / Колющий\"}, \"ability\": \"dex\", \"isProf\": true}]}"
+ }
+]

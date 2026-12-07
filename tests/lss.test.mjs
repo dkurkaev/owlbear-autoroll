@@ -1,0 +1,71 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { calc, isLssExport, lssCharacters, lssToSheet } from "../src/lss.js";
+import { parseSheet } from "../src/engine.js";
+
+// Упрощённая запись в формате экспорта Long Story Short (поля как в реальном файле).
+const data = {
+  jsonType: "character",
+  name: { value: "Тестовый плут" },
+  info: { charClass: { value: "Плут" }, level: { value: 5 } },
+  proficiency: 3,
+  stats: { str: { score: 10 }, dex: { score: 18 }, con: { score: 14 }, int: { score: 12 }, wis: { score: 10 }, cha: { score: 8 } },
+  saves: { dex: { isProf: true }, int: { isProf: true } },
+  skills: { stealth: { baseStat: "dex", isProf: 2 }, perception: { baseStat: "wis", isProf: 1, bonus: 1 } },
+  vitality: { ac: { value: "11+[DEX]" }, "hp-max": { value: 38 }, initiative: { value: null } },
+  bonuses: [
+    { target: "ac", expr: "+1", source: { kind: "user" } },
+    { target: "initiative", expr: "[PROF]", source: { kind: "user" } },
+    { target: "save.wis", expr: null },
+  ],
+  spells: { "slots-1": { value: 2 } },
+  spellsInfo: { base: { code: "int" }, save: { value: "" }, mod: { value: "" } },
+  resources: { r1: { name: "Хитрое действие", max: 3 } },
+  weaponsList: [
+    { name: { value: "Рапира" }, dmg: { value: "1d8+[DEX]" }, ability: "dex", isProf: true, dmgType: { value: "Колющий" } },
+    { name: { value: "Дубина" }, mod: { value: "+0" }, dmg: { value: "1к4 + 0 / Дробящий" }, ability: null, isProf: true },
+    { name: { value: "Психоклинок" }, dmg: { value: "1d6 + 4" }, ability: "dex", isProf: true, notes: { value: "Психический" } },
+    { name: { value: "Второе дыхание" }, dmg: { value: "1к10+5 Хитов" }, ability: "none" },
+    { name: { value: "Защитный манёвр" }, dmg: { value: "1к8 к КД" }, ability: "none" },
+  ],
+};
+const file = [{ jsonType: "character", spells: { prepared: ["a", "b"] }, data: JSON.stringify(data) }];
+
+test("формулы LSS", () => {
+  const v = { STR: 0, DEX: 4, CON: 2, INT: 1, WIS: 0, CHA: -1, PROF: 3, LVL: 5 };
+  assert.equal(calc("11+[DEX]", v), 15);
+  assert.equal(calc("[CHA]", v), -1);
+  assert.equal(calc("+2", v), 2);
+  assert.equal(calc("(10+[PROF])*2", v), 26);
+  assert.ok(Number.isNaN(calc("Наложение рук", v)));
+});
+
+test("распознаёт экспорт и список персонажей", () => {
+  assert.equal(isLssExport(file), true);
+  assert.equal(isLssExport({ name: "x" }), false);
+  const [c] = lssCharacters(file);
+  assert.equal(c.name, "Тестовый плут");
+  assert.equal(c.spells, 2);
+});
+
+test("конвертация в лист «Автобросков»", () => {
+  const { sheet: raw } = lssToSheet(data);
+  const s = parseSheet(raw);
+  assert.equal(s.ac, 16); // 11 + ЛОВ 4 + плащ 1
+  assert.equal(s.init, 7); // ЛОВ 4 + БМ 3
+  assert.equal(s.saves.dex, 7);
+  assert.equal(s.saves.wis, 0);
+  assert.equal(s.skills.find((x) => x.name === "Скрытность").bonus, 10); // экспертиза
+  assert.equal(s.skills.find((x) => x.name === "Внимательность").bonus, 4);
+  assert.equal(s.spellDC, 12);
+  assert.deepEqual(s.slots, { 1: 2 });
+  const by = Object.fromEntries(s.actions.map((a) => [a.name, a]));
+  assert.equal(by["Рапира"].bonus, 7);
+  assert.equal(by["Рапира"].damage, "1d8+4 колющий");
+  assert.equal(by["Дубина"].bonus, 3, "без характеристики — Сила");
+  assert.equal(by["Психоклинок"].terms[0].type, "психический", "тип урона из заметки");
+  assert.equal(by["Второе дыхание"].kind, "heal");
+  assert.equal(by["Защитный манёвр"].kind, "roll");
+  assert.equal(by["Хитрое действие"].uses, 3);
+  assert.equal(s.riders[0].damage, "3d6", "скрытая атака плута 5 уровня");
+});

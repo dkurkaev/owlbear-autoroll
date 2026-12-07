@@ -1,0 +1,16 @@
+{
+  "name": "Автоброски 5e",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "author": "Автоброски 5e",
+  "description": "D&D 5e прямо на карте: правый клик по цели → атака или заклинание, броски и урон считаются сами. Импорт персонажей из Long Story Short.",
+  "icon": "icon.svg",
+  "background_url": "background.html",
+  "action": {
+    "title": "Автоброски",
+    "icon": "icon.svg",
+    "popover": "index.html",
+    "width": 420,
+    "height": 680
+  }
+}

@@ -1,0 +1,219 @@
+// Заглушка Owlbear SDK для проверки интерфейса без Owlbear (tests/preview.html).
+// Состояние сцены живёт в localStorage, сообщения ходят через BroadcastChannel —
+// можно открыть две вкладки (?role=gm и ?role=player) и играть «за двоих».
+
+const params = new URLSearchParams(location.search);
+const ROLE = params.get("role") === "player" ? "PLAYER" : "GM";
+const ME = ROLE === "GM" ? { id: "gm-1", name: "Мастер" } : { id: "pl-1", name: "Игрок" };
+const KEY = "mock-obr-state";
+
+const token = (id, name, x, y, extra = {}) => ({
+  id, name, type: "IMAGE", layer: "CHARACTER", visible: true, locked: false,
+  createdUserId: "gm-1", zIndex: 1, lastModified: "", lastModifiedUserId: "gm-1",
+  position: { x, y }, rotation: 0, scale: { x: 1, y: 1 }, metadata: {},
+  image: { url: "", width: 300, height: 300, mime: "image/png" }, grid: { dpi: 300, offset: { x: 150, y: 150 } },
+  text: { plainText: "" }, textItemType: "LABEL", ...extra,
+});
+const DEFAULT = () => ({
+  items: [
+    token("hero", "Мой персонаж", 150, 150, { createdUserId: "pl-1" }),
+    token("gob1", "Goblin", 450, 150),
+    token("gob2", "Goblin", 600, 150),
+    token("gob3", "Goblin", 750, 150),
+    token("boss", "Скрытый босс", 900, 300, { visible: false }),
+  ],
+  sceneMeta: {},
+  perms: (params.get("perms") || "CHARACTER_UPDATE,CHARACTER_CREATE,TEXT_CREATE").split(","),
+});
+
+let shared = load();
+let local = [];
+let selection = [];
+const L = { player: [], items: [], meta: [], msg: new Map() };
+const chan = new BroadcastChannel("mock-obr");
+const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+
+function load() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY)) || DEFAULT();
+  } catch {
+    return DEFAULT();
+  }
+}
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(shared));
+}
+export function resetMock() {
+  localStorage.removeItem(KEY);
+  location.reload();
+}
+
+const emitItems = () => {
+  const snap = clone(visibleItems());
+  L.items.forEach((cb) => cb(snap));
+  window.dispatchEvent(new Event("mock-change"));
+};
+const emitMeta = () => L.meta.forEach((cb) => cb(clone(shared.sceneMeta)));
+const playerObj = () => ({ id: ME.id, connectionId: ME.id, role: ROLE, name: ME.name, selection: [...selection], color: "#bb99ff", syncView: false, metadata: {} });
+const emitPlayer = () => {
+  L.player.forEach((cb) => cb(playerObj()));
+  window.dispatchEvent(new Event("mock-change"));
+};
+const visibleItems = () => (ROLE === "GM" ? shared.items : shared.items.filter((i) => i.visible));
+
+window.addEventListener("storage", (e) => {
+  if (e.key !== KEY) return;
+  const before = JSON.stringify(shared.sceneMeta);
+  shared = load();
+  emitItems();
+  if (JSON.stringify(shared.sceneMeta) !== before) emitMeta();
+});
+chan.onmessage = ({ data }) => deliver(data.ch, data.payload, "remote");
+
+function deliver(ch, payload, from) {
+  if (ch.endsWith("/apply") && from === "remote" && ROLE === "GM") {
+    // фоновый скрипт мастера сам применит; здесь ничего
+  }
+  (L.msg.get(ch) || []).forEach((cb) => cb({ data: clone(payload), connectionId: from }));
+}
+
+function pick(list, filter) {
+  if (!filter) return list;
+  if (typeof filter === "function") return list.filter(filter);
+  const ids = filter.map((f) => (typeof f === "string" ? f : f.id));
+  return list.filter((i) => ids.includes(i.id));
+}
+
+function makeUpdate(getList, setList, after) {
+  return async (filter, fn) => {
+    const targets = clone(pick(getList(), filter));
+    fn(targets);
+    const byId = new Map(targets.map((t) => [t.id, t]));
+    setList(getList().map((i) => byId.get(i.id) || i));
+    after();
+  };
+}
+
+export const toasts = [];
+export const menus = [];
+const OBR = {
+  isAvailable: true,
+  isReady: true,
+  onReady: (cb) => setTimeout(cb, 0),
+  player: {
+    get id() {
+      return ME.id;
+    },
+    getName: async () => ME.name,
+    getRole: async () => ROLE,
+    getSelection: async () => [...selection],
+    select: async (ids, replace = true) => {
+      selection = replace ? [...ids] : [...new Set([...selection, ...ids])];
+      emitPlayer();
+    },
+    deselect: async (ids) => {
+      selection = ids ? selection.filter((i) => !ids.includes(i)) : [];
+      emitPlayer();
+    },
+    onChange: (cb) => (L.player.push(cb), () => {}),
+  },
+  scene: {
+    isReady: async () => true,
+    onReadyChange: () => () => {},
+    getMetadata: async () => clone(shared.sceneMeta),
+    setMetadata: async (u) => {
+      for (const [k, v] of Object.entries(u)) {
+        if (v === undefined) delete shared.sceneMeta[k];
+        else shared.sceneMeta[k] = clone(v);
+      }
+      save();
+      emitMeta();
+    },
+    onMetadataChange: (cb) => (L.meta.push(cb), () => {}),
+    items: {
+      getItems: async (filter) => clone(pick(visibleItems(), filter)),
+      updateItems: makeUpdate(() => shared.items, (l) => (shared.items = l), () => (save(), emitItems())),
+      onChange: (cb) => (L.items.push(cb), () => {}),
+      getItemBounds: async (ids) => {
+        const it = shared.items.find((i) => i.id === ids[0]);
+        const { x, y } = it.position;
+        return { min: { x: x - 75, y: y - 75 }, max: { x: x + 75, y: y + 75 }, width: 150, height: 150, center: { x, y } };
+      },
+    },
+    local: {
+      getItems: async (filter) => clone(pick(local, filter)),
+      addItems: async (items) => ((local = [...local, ...clone(items)]), window.dispatchEvent(new Event("mock-change"))),
+      updateItems: makeUpdate(() => local, (l) => (local = l), () => window.dispatchEvent(new Event("mock-change"))),
+      deleteItems: async (ids) => ((local = local.filter((i) => !ids.includes(i.id))), window.dispatchEvent(new Event("mock-change"))),
+    },
+  },
+  room: {
+    get id() {
+      return "mock-room";
+    },
+    getPermissions: async () => [...shared.perms],
+    onPermissionsChange: () => () => {},
+  },
+  broadcast: {
+    sendMessage: async (ch, payload, opts = {}) => {
+      const dest = opts.destination || "REMOTE";
+      if (dest !== "LOCAL") chan.postMessage({ ch, payload });
+      if (dest !== "REMOTE") deliver(ch, payload, "local");
+    },
+    onMessage: (ch, cb) => {
+      if (!L.msg.has(ch)) L.msg.set(ch, []);
+      L.msg.get(ch).push(cb);
+      return () => {};
+    },
+  },
+  contextMenu: {
+    create: async (cfg) => void menus.push(cfg),
+    remove: async () => {},
+  },
+  notification: {
+    show: async (message, variant = "DEFAULT") => {
+      toasts.push({ message, variant });
+      window.dispatchEvent(new CustomEvent("mock-toast", { detail: { message, variant } }));
+      return String(toasts.length);
+    },
+  },
+  theme: {
+    getTheme: async () => ({
+      mode: "DARK",
+      primary: { main: "#bb99ff", light: "#d6c2ff", dark: "#8f6fd6", contrastText: "rgba(0,0,0,0.87)" },
+      secondary: { main: "#ee99ff", light: "", dark: "", contrastText: "" },
+      background: { default: "#1e2231", paper: "#222639" },
+      text: { primary: "#ffffff", secondary: "rgba(255,255,255,0.7)", disabled: "rgba(255,255,255,0.5)" },
+    }),
+    onChange: () => () => {},
+  },
+};
+// Меню токена открывается в iframe — пусть оно пользуется той же «комнатой», что и страница.
+const PARENT = (() => {
+  try {
+    return window.parent !== window ? window.parent.__OBR_MOCK__ : null;
+  } catch {
+    return null;
+  }
+})();
+if (!PARENT) window.__OBR_MOCK__ = OBR;
+export default PARENT || OBR;
+export const mockState = { get local() { return local; }, get shared() { return shared; }, get selection() { return selection; }, ROLE };
+
+export function buildLabel() {
+  const item = {
+    id: Math.random().toString(36).slice(2), type: "LABEL", name: "Label", visible: true, locked: false,
+    layer: "TEXT", metadata: {}, position: { x: 0, y: 0 },
+    text: { plainText: "", style: {} }, style: { backgroundColor: "#3D4051" },
+  };
+  const b = {
+    build: () => item,
+    plainText: (t) => ((item.text.plainText = t), p),
+    position: (pos) => ((item.position = pos), p),
+    attachedTo: (id) => ((item.attachedTo = id), p),
+    backgroundColor: (c) => ((item.style.backgroundColor = c), p),
+    metadata: (m) => ((item.metadata = m), p),
+  };
+  const p = new Proxy(b, { get: (t, k) => t[k] || (() => p) });
+  return p;
+}

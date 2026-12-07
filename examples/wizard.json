@@ -1,0 +1,20 @@
+{
+  "name": "Элара",
+  "type": "pc",
+  "level": 5,
+  "ac": 12,
+  "hp": 27,
+  "str": 8, "dex": 14, "con": 14, "int": 18, "wis": 12, "cha": 10,
+  "saves": ["int", "wis"],
+  "skills": ["Магия", "История", "Анализ"],
+  "spellAbility": "int",
+  "slots": { "1": 4, "2": 3, "3": 2 },
+  "actions": [
+    { "name": "Кинжал", "attack": "dex", "damage": "1d4+2 колющий" },
+    { "name": "Огненный снаряд", "attack": "spell", "damage": "2d10 огонь", "spell": true },
+    { "name": "Волшебная стрела", "level": 1, "damage": "3d4+3 силовое" },
+    { "name": "Щит", "level": 1, "effect": "+5 к КД до начала вашего хода" },
+    { "name": "Удержание личности", "level": 2, "save": "wis", "concentration": true, "effect": "парализована" },
+    { "name": "Огненный шар", "level": 3, "save": "dex", "damage": "8d6 огонь" }
+  ]
+}
