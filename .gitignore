@@ -1,3 +1,29 @@
+# Зависимости и сборка (если появятся)
 node_modules/
+dist/
+.cache/
+
+# Логи и временные файлы
+*.log
+npm-debug.log*
+*.tmp
+
+# Секреты и локальные настройки
+.env
+.env.*
+!.env.example
+
+# Системные файлы и редакторы
 .DS_Store
-.claude/
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Claude Code: личные настройки не коммитим, конфиг предпросмотра (launch.json) — общий
+.claude/*
+!.claude/launch.json
+
+# Экспорты персонажей из Long Story Short с реальными данными — держите вне репозитория
+lss-export*.json
+*Long Story Short*.json
