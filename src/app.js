@@ -1,11 +1,11 @@
 // Панель «Автобросков» (кнопка расширения в левом верхнем углу Owlbear): персонажи, монстры, журнал.
 // В бою панель не нужна: атаки, заклинания и проверки — в меню по правому клику на токене (menu.js).
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.6.1";
-import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.6.1";
-import { searchSpells, spellToAction } from "./spells.js?v=1.6.1";
-import { renderEntry } from "./results.js?v=1.6.1";
-import * as S from "./shared.js?v=1.6.1";
+import * as E from "./engine.js?v=1.6.2";
+import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.6.2";
+import { searchSpells, spellToAction } from "./spells.js?v=1.6.2";
+import { renderEntry } from "./results.js?v=1.6.2";
+import * as S from "./shared.js?v=1.6.2";
 
 // ───────────────────────── DOM-помощник ─────────────────────────
 function h(tag, props = {}, ...kids) {
@@ -760,11 +760,15 @@ function formToAction(f, orig = {}) {
 
 const riderToForm = (r) => {
   const { dice, type } = splitDice(r.damage);
-  return { what: "rider", orig: r.name, name: r.name, dice, dtype: type, slot: !!r.level, level: r.level || 1, perLevel: r.perLevel || "", maxLevel: r.maxLevel || 9 };
+  return {
+    what: "rider", orig: r.name, name: r.name, dice, dtype: type, slot: !!r.level, level: r.level || 1, perLevel: r.perLevel || "", maxLevel: r.maxLevel || 9,
+    extraVs: r.extra?.vs || "", extraDice: r.extra?.damage || "",
+  };
 };
 const formToRider = (f) => {
   const r = { name: f.name.trim(), damage: `${f.dice}${f.dtype ? " " + f.dtype : ""}`, custom: true };
   if (f.slot) Object.assign(r, { level: Math.max(1, Number(f.level) || 1) }, f.perLevel ? { perLevel: f.perLevel } : {}, Number(f.maxLevel) < 9 ? { maxLevel: Number(f.maxLevel) } : {});
+  if (f.extraDice) r.extra = { vs: f.extraVs.trim() || "особая цель", damage: f.extraDice };
   return r;
 };
 
@@ -867,6 +871,8 @@ function abilityForm(v, raw, resources, save) {
     fields.push(h("div", { class: "wide" }, check("slot", "тратит ячейку заклинаний", true)));
     if (f.slot)
       fields.push(field("С уровня", input("level", "number", { min: "1", max: "9" })), field("+ за уровень выше", input("perLevel", "text", { placeholder: "1d8" })), field("До уровня", input("maxLevel", "number", { min: "1", max: "9" })));
+    // кара: «ещё +1d8 по нежити и исчадиям» — отмечается в окне атаки до броска
+    fields.push(field("Ещё против (кого)", input("extraVs", "text", { placeholder: "нежить/исчадие" })), field("кубики", input("extraDice", "text", { placeholder: "1d8" })));
   } else {
     fields.push(field("Что делает", select("type", KINDS, true), "wide"));
     if (f.type === "attack") fields.push(field("Бонус к попаданию", input("bonus", "number")));

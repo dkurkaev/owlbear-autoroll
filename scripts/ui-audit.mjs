@@ -221,6 +221,31 @@ try {
   if (!gmWho.includes("дракон")) issues.push(`m03: мастер выделял дракона, а атакует «${gmWho.trim()}»`);
   await menu(gm, f, "m03-gm-menu-dragon");
 
+  // Паладин мастера: ячейки 1-го уровня потрачены — уровень кары виден неактивным с остатком 0
+  await gm.evaluate(() => {
+    const st = JSON.parse(localStorage.getItem("mock-obr-state"));
+    const pal = { name: "Сэр Тест", type: "pc", level: 5, ac: 18, hp: 44, str: 16, slots: { 1: 4, 2: 2 },
+      riders: [{ name: "Божественная кара", damage: "2d8 излучение", level: 1, perLevel: "1d8", maxLevel: 4 }],
+      actions: [{ name: "Длинный меч", attack: 6, damage: "1d8+3 рубящий" }] };
+    st.items.push({ ...structuredClone(st.items.find((i) => i.id === "gob3")), id: "pal", name: "Paladin", position: { x: 820, y: 440 },
+      metadata: { "dnd-autoroll/sheet": pal, "dnd-autoroll/owner": "gm-1", "dnd-autoroll/name": "Сэр Тест",
+        "dnd-autoroll/state": { hp: { cur: 44, max: 44, temp: 0 }, slots: { 1: 4 }, uses: {}, conc: null, death: { s: 0, f: 0 } } } });
+    localStorage.setItem("mock-obr-state", JSON.stringify(st));
+    localStorage.setItem("qf-actor-mock-room-gm-1", JSON.stringify("pal"));
+    window.dispatchEvent(new StorageEvent("storage", { key: "mock-obr-state" }));
+  });
+  await wait(400);
+  f = await menuOn(gm, "gob1");
+  const chips = await f.$$eval("#menu .chip-btn", (bs) => bs.map((b) => [b.textContent.trim(), b.disabled]));
+  if (!chips.some(([t, d]) => t.startsWith("1 ур.") && d) || !chips.some(([t, d]) => t.startsWith("2 ур.") && !d))
+    issues.push(`m03b: кара — ожидались «1 ур.» неактивной и «2 ур.» доступной, а есть ${JSON.stringify(chips)}`);
+  // «☠ нежить/исчадие +1d8» — неактивна, пока не выбран уровень кары; после выбора — включается
+  if (!(await f.$eval("#menu .chip-btn.extra", (b) => b.disabled))) issues.push("m03b: «по нежити» доступна без выбранного уровня кары");
+  await click(f, "#menu .chip-btn", "2 ур.");
+  await click(f, "#menu .chip-btn", "☠");
+  if (!(await f.$("#menu .chip-btn.extra.on"))) issues.push("m03b: «по нежити» не включилась после выбора уровня");
+  await menu(gm, f, "m03b-gm-menu-smite-levels");
+
   // Игрок: персонаж на карте, заклинания, JSON, окно атаки, журнал
   await pl.bringToFront();
   await wait(600);

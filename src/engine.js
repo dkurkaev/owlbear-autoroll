@@ -304,16 +304,23 @@ export function parseSheet(input) {
     const terms = parseDice(r?.damage);
     if (!r?.name || !terms.length) errs.push(`riders[${i + 1}]: нужны name и damage`);
     const lvl = num(r?.level);
-    const per = r?.perLevel ? parseDice(r.perLevel) : [];
-    const maxL = num(r?.maxLevel);
+    // Божественная кара из листов до версии 1.6: без роста за уровень ячейки — по правилам +1d8 за уровень, до 5d8
+    const smite = /кара|smite/i.test(r?.name || "") && lvl === 1 && !r?.perLevel;
+    const perLevel = smite ? "1d8" : r?.perLevel;
+    const per = perLevel ? parseDice(perLevel) : [];
+    const maxL = smite && r?.maxLevel == null ? 4 : num(r?.maxLevel);
+    // доп. кубики против особых целей (кара: +1d8 по нежити и исчадиям) — отмечаются до броска
+    const extra = r?.extra?.damage ? r.extra : /кара|smite/i.test(r?.name || "") && lvl === 1 && !r?.extra ? { vs: "нежить/исчадие", damage: "1d8" } : null;
+    const extraTerms = extra ? parseDice(extra.damage) : [];
     return {
       name: String(r?.name ?? `Бонус ${i + 1}`),
       damage: String(r?.damage ?? ""),
       terms,
       level: lvl >= 1 && lvl <= 9 ? lvl : 0, // тратит ячейку не ниже этого уровня
-      perLevel: r?.perLevel ? String(r.perLevel) : "",
+      perLevel: perLevel ? String(perLevel) : "",
       perTerms: per, // кубики за каждый уровень ячейки выше level (кара: +1d8)
       maxLevel: maxL >= 1 && maxL <= 9 ? maxL : 9, // выше этого уровня кубики не растут
+      extra: extra && extraTerms.length ? { vs: String(extra.vs || "особая цель"), damage: String(extra.damage), terms: extraTerms } : null,
     };
   });
 
@@ -588,7 +595,7 @@ function hpPriv(sheet, state) {
 /**
  * Выполняет действие персонажа.
  * actor/targets: { id, name, sheet, state } (sheet/state у цели могут быть null).
- * riders — добавки, выбранные ДО удара: [{ rider: индекс в sheet.riders, level: уровень ячейки }].
+ * riders — добавки, выбранные ДО удара: [{ rider: индекс в sheet.riders, level: уровень ячейки, extra: по особой цели }].
  * Срабатывают на первом попадании этого действия (на крите их кубики тоже удваиваются); ячейка
  * тратится только при попадании — промах ничего не тратит, и выбор можно оставить на следующий удар.
  * Возвращает { entry, states: {id: newState}, ridersUsed }.
@@ -613,7 +620,11 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
       ? []
       : riders
           .map((x) => (typeof x === "number" ? { rider: x, level: 0 } : x))
-          .map(({ rider, level }) => ({ r: actor.sheet.riders[rider], level: actor.sheet.riders[rider]?.level ? Math.max(actor.sheet.riders[rider].level, level || 0) : 0 }))
+          .map(({ rider, level, extra }) => ({
+            r: actor.sheet.riders[rider],
+            level: actor.sheet.riders[rider]?.level ? Math.max(actor.sheet.riders[rider].level, level || 0) : 0,
+            extra: !!extra && !!actor.sheet.riders[rider]?.extra,
+          }))
           .filter((x) => x.r),
     ridersUsed: false,
     amount: 0, // сколько очков запаса потрачено (для pool)
@@ -664,8 +675,8 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
   }
 
   if (run.ridersUsed) {
-    for (const { r, level } of run.riders) {
-      entry.warns.push(`+ ${r.name}${level ? ` (${level} ур.)` : ""}`);
+    for (const { r, level, extra } of run.riders) {
+      entry.warns.push(`+ ${r.name}${level ? ` (${level} ур.)` : ""}${extra ? `, ${r.extra.vs} +${r.extra.damage}` : ""}`);
       if (!level || actor.sheet.slots[level] == null) continue;
       if (slotsLeft(actor.sheet, me, level) > 0) {
         me.slots[level] = (me.slots[level] || 0) + 1;
@@ -686,10 +697,11 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
 export function riderOptions(actor) {
   const out = [];
   actor.sheet.riders.forEach((r, i) => {
-    if (!r.level) return out.push({ rider: i, level: 0, label: r.name, dice: diceText(r, 0) });
+    if (!r.level) return out.push({ rider: i, level: 0, label: r.name, dice: diceText(r, 0), left: Infinity });
+    // все уровни, на которых у персонажа есть ячейки; потраченные — с left: 0 (видно, что нужен отдых)
     for (let l = r.level; l <= 9; l++) {
-      if (actor.sheet.slots[l] == null || slotsLeft(actor.sheet, actor.state, l) <= 0) continue;
-      out.push({ rider: i, level: l, label: `${r.name} · ${l} ур.`, dice: diceText(r, l) });
+      if (!(actor.sheet.slots[l] > 0)) continue;
+      out.push({ rider: i, level: l, label: `${r.name} · ${l} ур.`, dice: diceText(r, l), left: Math.max(0, slotsLeft(actor.sheet, actor.state, l)) });
     }
   });
   return out;
@@ -742,7 +754,9 @@ function riderTerms(run, act) {
   if (run.ridersUsed || !run.riders.length) return [];
   run.ridersUsed = true;
   const base = act.terms?.find((t) => t.type)?.type || "";
-  return run.riders.flatMap(({ r, level }) => riderTermsAt(r, level).map((t) => (t.type ? t : { ...t, type: base })));
+  return run.riders.flatMap(({ r, level, extra }) =>
+    [...riderTermsAt(r, level), ...(extra ? r.extra.terms : [])].map((t) => (t.type ? t : { ...t, type: r.terms.find((x) => x.type)?.type || base })),
+  );
 }
 
 function doAttack(run, act, tgts, mode) {

@@ -129,3 +129,29 @@ test("способности из текста LSS: спасбросок с СЛ
   assert.equal(a.cost, "Канал");
   assert.match(a.note, /\(СЛ 14\)/);
 });
+
+test("уровень класса по тексту LSS: мультикласс, порядок, без чисел", async () => {
+  const { classLevel } = await import("../src/lss.js");
+  const pal = (t, total = 5) => classLevel(t, total, "паладин|paladin");
+  assert.equal(pal("Паладин"), 5);
+  assert.equal(pal("Паладин 3 / Колдун 2"), 3);
+  assert.equal(pal("Колдун 2, Паладин 3"), 3);
+  assert.equal(pal("3 ур. паладина / 2 колдуна"), 3);
+  assert.equal(pal("Paladin 4", 4), 4);
+  assert.equal(pal("Колдун"), 0);
+  assert.equal(pal("Паладин/Колдун"), null); // не угадываем
+});
+
+test("кара и скрытая атака — по уровню своего класса, а не персонажа", () => {
+  const mk = (cls, level) => lssToSheet({ ...data, info: { charClass: { value: cls }, level: { value: level } } });
+  // паладин 1 + колдун 4: общий уровень 5, но кары ещё нет
+  assert.equal(mk("Паладин 1 / Колдун 4", 5).sheet.riders?.find((r) => r.name === "Божественная кара"), undefined);
+  const pal = mk("Паладин 2 / Колдун 3", 5).sheet.riders.find((r) => r.name === "Божественная кара");
+  assert.deepEqual(pal.extra, { vs: "нежить/исчадие", damage: "1d8" });
+  // плут 3 + воин 2: скрытая атака 2d6 (а не 3d6 по общему уровню 5)
+  assert.equal(mk("Плут 3 / Воин 2", 5).sheet.riders.find((r) => r.name === "Скрытая атака").damage, "2d6");
+  // мультикласс без чисел — предупреждение, кару не придумываем
+  const r = mk("Паладин/Колдун", 5);
+  assert.equal(r.sheet.riders, undefined);
+  assert.ok(r.warnings.some((w) => /Паладин в мультиклассе/.test(w)));
+});

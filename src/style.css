@@ -218,10 +218,12 @@ html:has(.menu-body), .menu-body { background: transparent; }
 /* добавки к удару — выбираются до атаки (кара с уровнем ячейки, скрытая атака) */
 #menu .riders { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin: 0 0 2px; }
 #menu .rider-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-#menu .rider-name { font-size: 11px; font-weight: 600; color: var(--fg2); margin-right: 2px; }
+#menu .rider-name { flex-basis: 100%; font-size: 11px; font-weight: 600; color: var(--fg2); }
 #menu .chip-btn { padding: 3px 8px; font-size: 11px; border-radius: 999px; }
 #menu .chip-btn b { font-weight: 700; }
 #menu .chip-btn.on { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+#menu .chip-btn small.left { opacity: 0.75; font-size: 10px; }
+#menu .chip-btn:disabled { opacity: 0.4; cursor: default; }
 #menu .tabs { display: flex; border-bottom: 1px solid var(--line); }
 #menu .tab { padding: 5px 2px; font-size: 12px; }
 #menu .body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }

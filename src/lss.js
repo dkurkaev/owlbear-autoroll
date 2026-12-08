@@ -6,7 +6,7 @@
 // СЛ и бонус атаки заклинаний, список атак (weaponsList), ресурсы (как счётчики использований).
 // Чего нет в экспорте: тексты заклинаний — LSS хранит только их ID, их нужно добавить вручную.
 
-import { ABILITIES, SKILLS, knownDamageType, parseDice } from "./engine.js?v=1.6.1";
+import { ABILITIES, SKILLS, knownDamageType, parseDice } from "./engine.js?v=1.6.2";
 
 const num = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
@@ -281,15 +281,42 @@ export function lssToSheet(d, spellIds = []) {
   // Сами заклинания в экспорт не попадают — только их ID в базе LSS. Сохраняем, чтобы сопоставить со справочником.
   if (spellIds.length) sheet.lssSpells = [...new Set(spellIds)];
 
-  // Классовые бонусы к урону — галочкой перед атакой.
-  const cls = String(d?.info?.charClass?.value || "").toLowerCase();
+  // Классовые добавки к удару — выбираются в окне атаки до броска. Считаем по уровню КЛАССА, а не персонажа.
+  const cls = String(d?.info?.charClass?.value || "");
   const riders = [];
-  if (/плут|rogue/.test(cls) && level) riders.push({ name: "Скрытая атака", damage: `${Math.ceil(level / 2)}d6` });
-  // Кара: 2d8 за ячейку 1-го уровня и +1d8 за каждый уровень выше, максимум 5d8 (ячейка 4-го уровня).
-  if (/паладин|paladin/.test(cls) && level >= 2) riders.push({ name: "Божественная кара", damage: "2d8 излучение", level: 1, perLevel: "1d8", maxLevel: 4 });
+  const multiWarn = (what, add) =>
+    warnings.push(`${what} в мультиклассе, но уровни классов не указаны — напишите в LSS «Паладин 3 / Колдун 2» или добавьте ${add} в «Способностях».`);
+  const rogue = classLevel(cls, level, "плут|rogue");
+  if (rogue === null) multiWarn("Плут", "Скрытую атаку");
+  else if (rogue >= 1) riders.push({ name: "Скрытая атака", damage: `${Math.ceil(rogue / 2)}d6` });
+  const paladin = classLevel(cls, level, "паладин|paladin");
+  if (paladin === null) multiWarn("Паладин", "Божественную кару");
+  else if (paladin >= 2) riders.push(SMITE);
   if (riders.length) sheet.riders = riders;
 
   return { sheet, warnings };
+}
+
+/**
+ * Божественная кара (2014): 2d8 излучением за ячейку 1-го уровня, +1d8 за каждый уровень выше (до 5d8),
+ * ещё +1d8 по нежити и исчадиям — это отмечают до броска в окне атаки.
+ */
+export const SMITE = { name: "Божественная кара", damage: "2d8 излучение", level: 1, perLevel: "1d8", maxLevel: 4, extra: { vs: "нежить/исчадие", damage: "1d8" } };
+
+/**
+ * Уровень класса по тексту класса из LSS (структуры мультикласса в экспорте нет):
+ * «Паладин» → общий уровень; «Паладин 3 / Колдун 2», «Колдун 2, Паладин 3», «3 ур. паладина» → 3;
+ * класса нет → 0; мультикласс без чисел → null (не угадываем).
+ */
+export function classLevel(text, total, names) {
+  const t = String(text || "").toLowerCase();
+  const re = new RegExp(`(${names})`, "i");
+  if (!re.test(t)) return 0;
+  const after = new RegExp(`(?:${names})[а-яёa-z]*\\s*\\(?\\s*(\\d{1,2})`, "i").exec(t);
+  if (after) return +after[1];
+  const before = new RegExp(`(\\d{1,2})\\s*(?:ур[а-яё.]*\\s*)?(?:${names})`, "i").exec(t);
+  if (before) return +before[1];
+  return /[/,+&;|]|\sи\s/.test(t) ? null : total || 0;
 }
 
 // ───────────────────────── способности из текста ─────────────────────────

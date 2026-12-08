@@ -148,7 +148,10 @@ test("кара: промах ячейку не тратит, уровень яч
     riders: [{ name: "Божественная кара", damage: "2d8 излучение", level: 1, perLevel: "1d8", maxLevel: 4 }],
     actions: [{ name: "Меч", attack: 6, damage: "1d8+3 рубящий" }] }, "p");
   const t = mk({ name: "Гоблин", type: "npc", ac: 15, hp: 100, actions: [] }, "g");
-  assert.deepEqual(E.riderOptions(pal).map((o) => [o.level, o.dice]), [[1, "2d8"], [2, "3d8"]]);
+  assert.deepEqual(E.riderOptions(pal).map((o) => [o.level, o.dice, o.left]), [[1, "2d8", 4], [2, "3d8", 2]]);
+  // потраченный уровень не пропадает из списка — виден с остатком 0
+  const spent = { ...pal, state: { ...pal.state, slots: { 1: 4 } } };
+  assert.deepEqual(E.riderOptions(spent).map((o) => [o.level, o.left]), [[1, 0], [2, 2]]);
   // промах (5+6 < 15): ничего не потрачено, кара «не сработала»
   let r = E.performAction({ actor: pal, targets: [t], actionName: "Меч", riders: [{ rider: 0, level: 2 }], rng: rigged(20, 5) });
   assert.equal(r.ridersUsed, false);
@@ -161,6 +164,22 @@ test("кара: промах ячейку не тратит, уровень яч
   // крит: кубики меча и кары удваиваются (1d8 ×2 + 2d8 ×2)
   r = E.performAction({ actor: pal, targets: [t], actionName: "Меч", riders: [{ rider: 0, level: 1 }], rng: rigged(20, 20, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1) });
   assert.equal(r.states.g.hp.cur, 100 - (2 + 3) - 4);
+});
+
+test("кара из старых листов (без роста за уровень) тоже растёт: 3d8 на ячейке 2-го уровня", () => {
+  const s = E.parseSheet({ name: "Старый", ac: 18, hp: 40, slots: { 1: 4, 2: 2 }, riders: [{ name: "Божественная кара", damage: "2d8 излучение", level: 1 }], actions: [] });
+  assert.deepEqual(E.riderOptions({ sheet: s, state: E.freshState(s) }).map((o) => [o.level, o.dice]), [[1, "2d8"], [2, "3d8"]]);
+});
+
+test("кара по нежити/исчадию: +1d8 излучением, отмечается до броска; без кары не срабатывает", () => {
+  const pal = mk({ name: "П", level: 5, ac: 18, hp: 40, slots: { 1: 4, 2: 2 },
+    riders: [{ name: "Божественная кара", damage: "2d8 излучение", level: 1 }], // старый лист — extra добавится сам
+    actions: [{ name: "Меч", attack: 6, damage: "1d8+3 рубящий" }] }, "p");
+  const z = mk({ name: "Зомби", type: "npc", ac: 8, hp: 50, resist: ["рубящий"], actions: [] }, "z");
+  // 2 ур. (3d8) + нежить (1d8) — всё излучением, меч рубящий (сопротивление)
+  const r = E.performAction({ actor: pal, targets: [z], actionName: "Меч", riders: [{ rider: 0, level: 2, extra: true }], rng: rigged(20, 15, 8, 5, 8, 1, 8, 1, 8, 1, 8, 1) });
+  assert.equal(r.states.z.hp.cur, 50 - Math.floor((5 + 3) / 2) - 4);
+  assert.match(r.entry.warns.join(" "), /нежить\/исчадие \+1d8/);
 });
 
 test("добавки не срабатывают на заклинаниях", () => {

@@ -6,9 +6,9 @@
 // 3) У игрока — показывает мастеру своего персонажа (метаданные игрока в Owlbear): ставит его на карту мастер.
 // Хиты над токенами рисует Stat Bubbles for D&D — мы пишем хиты в его поля и своих подписей не делаем.
 import OBR from "../vendor/obr-sdk.js";
-import { entrySummary } from "./engine.js?v=1.6.1";
-import { toastSide } from "./results.js?v=1.6.1";
-import * as S from "./shared.js?v=1.6.1";
+import { entrySummary } from "./engine.js?v=1.6.2";
+import { toastSide } from "./results.js?v=1.6.2";
+import * as S from "./shared.js?v=1.6.2";
 
 let role = "PLAYER";
 

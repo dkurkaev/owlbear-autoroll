@@ -6,8 +6,8 @@
 //  • выделили сначала своего, потом Shift+клик по целям — ходит первый выделенный;
 //  • ⇄ меняет местами: цель становится атакующим, а атакующий — целью.
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.6.1";
-import * as S from "./shared.js?v=1.6.1";
+import * as E from "./engine.js?v=1.6.2";
+import * as S from "./shared.js?v=1.6.2";
 
 const st = {
   me: null,
@@ -15,6 +15,7 @@ const st = {
   items: [],
   mode: 0,
   riderSel: new Map(), // добавки, выбранные ДО удара: индекс добавки → уровень ячейки (0 — без ячейки)
+  riderExtra: new Set(), // добавки с отмеченным «по особой цели» (кара по нежити/исчадию +1d8)
   busy: false,
   forced: null, // после ⇄: { actor, targets, sel }
   areas: [], // шаблоны AoE Shapes на карте
@@ -68,6 +69,7 @@ function setActive(id) {
   S.store.set(S.actorKey(), id || null);
   st.forced = null;
   st.riderSel.clear();
+  st.riderExtra.clear();
 }
 
 async function run(make) {
@@ -93,10 +95,10 @@ async function run(make) {
 
 const act = (name) =>
   run(({ actor, targets }) => {
-    const riders = [...st.riderSel].map(([rider, level]) => ({ rider, level }));
+    const riders = [...st.riderSel].map(([rider, level]) => ({ rider, level, extra: st.riderExtra.has(rider) }));
     const res = E.performAction({ actor, targets, actionName: name, mode: st.mode, riders });
     // попал — добавка потрачена, выбор сбрасываем; промах — ячейка цела, выбор остаётся на следующий удар
-    if (res.ridersUsed) st.riderSel.clear();
+    if (res.ridersUsed) (st.riderSel.clear(), st.riderExtra.clear());
     return res;
   });
 
@@ -109,24 +111,52 @@ function ridersView(actor) {
   if (!riders.length) return null;
   const opts = E.riderOptions(actor);
   const toggle = (i, level) => {
-    st.riderSel.get(i) === level ? st.riderSel.delete(i) : st.riderSel.set(i, level);
+    if (st.riderSel.get(i) === level) (st.riderSel.delete(i), st.riderExtra.delete(i));
+    else st.riderSel.set(i, level);
     render();
   };
+  // «по нежити/исчадию +1d8» — отмечается до броска, только вместе с самой добавкой
+  const extraChip = (r, i) =>
+    r.extra
+      ? h(
+          "button",
+          {
+            class: `chip-btn extra ${st.riderExtra.has(i) ? "on" : ""}`,
+            disabled: !st.riderSel.has(i),
+            title: st.riderSel.has(i) ? `цель — ${r.extra.vs}` : "сначала выберите уровень",
+            onclick: () => (st.riderExtra.has(i) ? st.riderExtra.delete(i) : st.riderExtra.add(i), render()),
+          },
+          `☠ ${r.extra.vs}`,
+          h("b", {}, ` +${r.extra.damage}`),
+        )
+      : null;
   return h(
     "div",
     { class: "riders" },
     riders.map((r, i) => {
       const mine = opts.filter((o) => o.rider === i);
-      // выбранного уровня больше нет (ячейки кончились) — сбросить выбор
-      if (st.riderSel.has(i) && !mine.some((o) => o.level === st.riderSel.get(i))) st.riderSel.delete(i);
+      // ячейки выбранного уровня кончились — сбросить выбор
+      if (st.riderSel.has(i) && !mine.some((o) => o.level === st.riderSel.get(i) && o.left > 0)) (st.riderSel.delete(i), st.riderExtra.delete(i));
       const chip = (o, label) =>
-        h("button", { class: `chip-btn ${st.riderSel.get(i) === o.level ? "on" : ""}`, title: "сработает, если удар попадёт", onclick: () => toggle(i, o.level) }, label, h("b", {}, ` +${o.dice}`));
-      if (!r.level) return h("div", { class: "rider-row" }, mine.map((o) => chip(o, r.name)));
+        h(
+          "button",
+          {
+            class: `chip-btn ${st.riderSel.get(i) === o.level ? "on" : ""}`,
+            disabled: o.left <= 0,
+            title: o.left <= 0 ? `ячейки ${o.level} ур. потрачены — долгий отдых в панели` : "сработает, если удар попадёт",
+            onclick: () => toggle(i, o.level),
+          },
+          label,
+          h("b", {}, ` +${o.dice}`),
+          o.level ? h("small", { class: "left" }, ` · ${o.left}`) : null,
+        );
+      if (!r.level) return h("div", { class: "rider-row" }, mine.map((o) => chip(o, r.name)), extraChip(r, i));
       return h(
         "div",
         { class: "rider-row" },
         h("span", { class: "rider-name" }, r.name),
         mine.length ? mine.map((o) => chip(o, `${o.level} ур.`)) : h("span", { class: "hint" }, "нет ячеек"),
+        mine.length ? extraChip(r, i) : null,
       );
     }),
   );
