@@ -307,6 +307,8 @@ export function parseSheet(input) {
   const critRaw = num(raw.critOn);
   const sheet = {
     name, type, ac, hp, prof, level: Number.isNaN(level) ? null : level,
+    cls: raw.class ? String(raw.class) : "",
+    lssSpells: Array.isArray(raw.lssSpells) ? raw.lssSpells.map(String) : [],
     scores, mods, saves, skills, init,
     spellDC: Number.isNaN(spellDC) ? null : spellDC,
     spellAttack: Number.isNaN(spellAttack) ? null : spellAttack,
@@ -354,6 +356,10 @@ function parseAction(a, s) {
     note: a.note ? String(a.note) : "",
     spell: !!a.spell || (lvl >= 1 && lvl <= 9),
     count: num(a.count) > 1 ? Math.min(num(a.count), 10) : 1,
+    // pool — запас очков (Наложение рук, ци): за раз тратится выбранное число очков, а не 1.
+    pool: uses > 0 && (!!a.pool || !!a.poolHeal),
+    poolHeal: uses > 0 && !!a.poolHeal,
+    rest: a.rest === "short" ? "short" : "", // "short" — восстанавливается после короткого отдыха
   };
   if (Array.isArray(a.multi)) {
     act.kind = "multi";
@@ -395,7 +401,7 @@ function parseAction(a, s) {
     if (dc == null || Number.isNaN(dc)) throw new Error("у спасброска нет СЛ: укажите dc или spellDC/spellAbility в листе");
     act.dc = dc;
     act.half = a.half != null ? !!a.half : act.level >= 1;
-  } else if (act.healTerms) {
+  } else if (act.healTerms || act.poolHeal) {
     act.kind = "heal";
   } else if (act.rollTerms) {
     act.kind = "roll";
@@ -415,8 +421,9 @@ export function describeAction(act, sheet) {
   if (act.kind === "save") bits.push(`спас ${ABILITY_RU[act.save]} СЛ ${act.dc}${act.half && act.damage ? ", ½" : ""}`);
   if (act.damage) bits.push(act.damage);
   if (act.heal) bits.push(`лечит ${act.heal}`);
+  if (act.poolHeal) bits.push("лечит очками из запаса");
   if (act.roll) bits.push(`бросок ${act.roll}`);
-  if (act.kind === "note") bits.push(act.effect || (act.uses ? "отметить использование" : "объявить"));
+  if (act.kind === "note") bits.push(act.effect || (act.pool ? "потратить очки" : act.uses ? "отметить" : "объявить"));
   if (act.level) bits.push(`${act.level} ур.`);
   if (act.concentration) bits.push("конц.");
   return bits.join(" · ");
@@ -448,6 +455,13 @@ export function restState(sheet) {
   return freshState(sheet);
 }
 
+/** Короткий отдых: возвращаются умения «до короткого отдыха»; ХП и ячейки не трогаем. */
+export function shortRestState(sheet, state) {
+  const out = clone(ensureState(sheet, state));
+  for (const a of sheet.actions) if (a.rest === "short") delete out.uses[a.name];
+  return out;
+}
+
 export function slotsLeft(sheet, state, level) {
   return (sheet.slots[level] || 0) - ((state.slots || {})[level] || 0);
 }
@@ -455,6 +469,13 @@ export function slotsLeft(sheet, state, level) {
 // ───────────────────────── журнал ─────────────────────────
 
 // Строка журнала: pub — видят все; priv — только мастер (или все, если open).
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
 function newEntry(actor, title, icon) {
   return { id: uid(), ts: Date.now(), actorId: actor?.id ?? null, actor: actor?.name ?? "", title, icon, lines: [], warns: [] };
 }
@@ -540,7 +561,7 @@ function hpPriv(sheet, state) {
  * actor/targets: { id, name, sheet, state } (sheet/state у цели могут быть null).
  * Возвращает { entry, states: {id: newState}, ridersUsed }.
  */
-export function performAction({ actor, targets = [], actionName, mode = 0, riders = [], rng = Math.random }) {
+export function performAction({ actor, targets = [], actionName, mode = 0, riders = [], amount = 1, rng = Math.random }) {
   const act = actor.sheet.actions.find((a) => a.name === actionName);
   if (!act) throw new Error(`Нет действия «${actionName}»`);
 
@@ -556,6 +577,7 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
     rng, entry, actor, st,
     riders: riders.map((i) => actor.sheet.riders[i]).filter(Boolean),
     ridersUsed: false,
+    amount: 0, // сколько очков запаса потрачено (для pool)
   };
 
   // Ресурсы: ячейки, использования, концентрация.
@@ -568,10 +590,14 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
   }
   if (act.uses) {
     const used = me.uses[act.name] || 0;
-    if (used >= act.uses) entry.warns.push(`⚠ «${act.name}»: использования закончились`);
+    const left = act.uses - used;
+    if (left <= 0) entry.warns.push(act.pool ? `⚠ «${act.name}»: запас исчерпан` : `⚠ «${act.name}»: использования закончились`);
     else {
-      me.uses[act.name] = used + 1;
-      entry.warns.push(`осталось использований: ${act.uses - used - 1}/${act.uses}`);
+      const n = act.pool ? Math.max(1, Math.min(Math.floor(Number(amount) || 1), left)) : 1;
+      me.uses[act.name] = used + n;
+      run.amount = n;
+      if (act.pool) entry.title = `${act.name}: ${n} ${plural(n, "очко", "очка", "очков")}`;
+      entry.warns.push(act.pool ? `осталось в запасе: ${left - n}/${act.uses}` : `осталось использований: ${left - 1}/${act.uses}`);
     }
   }
   if (act.concentration) {
@@ -738,7 +764,11 @@ function doSave(run, act, tgts) {
 
 function doHeal(run, act, tgts) {
   const { entry, rng } = run;
-  const h = rollTerms(act.healTerms, { rng });
+  if (act.poolHeal && !run.amount) {
+    entry.lines.push({ pub: "запас пуст — лечения нет", open: true });
+    return;
+  }
+  const h = act.poolHeal ? { total: run.amount, text: `${run.amount} из запаса` } : rollTerms(act.healTerms, { rng });
   for (const t of tgts) {
     if (!t.sheet) {
       entry.lines.push({ pub: `${t.name}: +${h.total} ХП (нет листа — не применено)`, detail: h.text, open: true });

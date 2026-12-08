@@ -37,7 +37,7 @@
         box-shadow: 0 12px 36px rgba(0,0,0,.6); border: 1px solid var(--line); z-index: 5; }
       #ctx .head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; color: var(--fg2); border-bottom: 1px solid var(--line); }
       #ctx .head img { width: 14px; height: 14px; }
-      #ctx iframe { display: block; width: 300px; height: 320px; border: 0; background: var(--bg); }
+      #ctx iframe { display: block; width: 300px; height: 430px; border: 0; background: var(--bg); }
       #toasts { width: 1000px; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
       #toasts div { padding: 7px 12px; border-radius: 10px; background: rgba(34,38,57,.96); color: #fff; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
       #toasts div.SUCCESS { border-left: 4px solid #3fa56b; }
@@ -103,7 +103,7 @@
             // меню — справа от токена, если влезает, иначе слева; цель не закрываем
             const right = it.position.x + 50;
             ctx.style.left = `${right + 300 <= 1000 ? right : it.position.x - 350}px`;
-            ctx.style.top = `${Math.max(8, Math.min(it.position.y - 40, 560 - 360))}px`;
+            ctx.style.top = `${Math.max(8, Math.min(it.position.y - 40, 560 - 470))}px`;
             ctx.querySelector("iframe").src = "/tests/menu-preview.html";
           };
           map.append(d);

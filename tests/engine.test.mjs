@@ -210,3 +210,29 @@ test("справочник заклинаний: заговоры растут �
   // все записи справочника должны давать корректный лист
   for (const sp of SPELLS) E.parseSheet({ ...WIZARD, actions: [spellToAction(sp, w)] });
 });
+
+test("запас очков: Наложение рук лечит выбранным числом, ци тратится пачкой", () => {
+  const s = E.parseSheet({ name: "Паладин", level: 5, ac: 18, hp: 44, actions: [{ name: "Наложение рук", uses: 25, poolHeal: true }, { name: "Ци", uses: 5, pool: true }] });
+  const pal = { id: "p", name: "Паладин", sheet: s, state: E.freshState(s) };
+  const ally = { id: "a", name: "Союзник", sheet: s, state: { ...E.freshState(s), hp: { cur: 10, max: 44, temp: 0 } } };
+  let r = E.performAction({ actor: pal, targets: [ally], actionName: "Наложение рук", amount: 7 });
+  assert.equal(r.states.a.hp.cur, 17);
+  assert.equal(r.states.p.uses["Наложение рук"], 7);
+  pal.state = r.states.p;
+  r = E.performAction({ actor: pal, targets: [ally], actionName: "Наложение рук", amount: 99 }); // больше, чем осталось
+  assert.equal(r.states.p.uses["Наложение рук"], 25);
+  assert.equal(r.states.a.hp.cur, 28);
+  pal.state = r.states.p;
+  r = E.performAction({ actor: pal, targets: [], actionName: "Ци", amount: 3 });
+  assert.equal(r.states.p.uses["Ци"], 3);
+  assert.match(r.entry.title, /3 очка/);
+});
+
+test("короткий отдых возвращает только умения «до короткого отдыха»", () => {
+  const s = E.parseSheet({ name: "П", ac: 10, hp: 20, slots: { 1: 2 }, actions: [{ name: "Канал", uses: 1, rest: "short" }, { name: "Чувство", uses: 3 }] });
+  const st = { ...E.freshState(s), uses: { Канал: 1, Чувство: 2 }, slots: { 1: 1 }, hp: { cur: 5, max: 20, temp: 0 } };
+  const out = E.shortRestState(s, st);
+  assert.deepEqual(out.uses, { Чувство: 2 });
+  assert.equal(out.slots[1], 1);
+  assert.equal(out.hp.cur, 5);
+});

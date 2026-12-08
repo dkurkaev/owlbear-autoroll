@@ -100,13 +100,17 @@ export function lssCharacters(json) {
       cls: data?.info?.charClass?.value || "",
       level: num(data?.info?.level?.value) || null,
       spells: lssSpellCount(c),
+      spellIds: lssSpellIds(c),
       data,
     };
   });
 }
 
-/** LSS-лист → лист «Автобросков». Возвращает { sheet, warnings }. */
-export function lssToSheet(d) {
+const POOL_HEAL = /наложени\S* рук|lay on hands/i;
+const POOL = /(^|\s)(ци|ки)(\s|$)|очк\S* (ци|ки|чародейства|пси)|ki points|sorcery points|psionic/i;
+
+/** LSS-лист → лист «Автобросков». Возвращает { sheet, warnings }. spellIds — ID заклинаний из экспорта. */
+export function lssToSheet(d, spellIds = []) {
   const warnings = [];
   const name = d?.name?.value?.trim() || "Без имени";
   const level = num(d?.info?.level?.value) || null;
@@ -172,7 +176,7 @@ export function lssToSheet(d) {
 
   // Заклинания
   const sheet = {
-    name, type: "pc", level, prof, ac, hp, init,
+    name, type: "pc", class: String(d?.info?.charClass?.value || "").trim() || undefined, level, prof, ac, hp, init,
     str: scores.str, dex: scores.dex, con: scores.con, int: scores.int, wis: scores.wis, cha: scores.cha,
     saves, skills,
   };
@@ -194,14 +198,15 @@ export function lssToSheet(d) {
   }
   if (Object.keys(slots).length) sheet.slots = slots;
 
-  // Ресурсы (Второе дыхание, Ярость…) → счётчики использований
+  // Ресурсы (Второе дыхание, Ярость…) → счётчики использований.
+  // Предметы из снаряжения (зелья, свитки — location: "equipment") не берём: это не боевые умения.
   const resources = Object.values(d?.resources || {})
-    .filter((r) => r && !r.isDeleted && String(r.name || "").trim())
+    .filter((r) => r && !r.isDeleted && r.location !== "equipment" && String(r.name || "").trim())
     .map((r) => {
       let max = num(r.max);
       if (!(max > 0)) max = calc(r.maxExpr, vars);
       if (!(max > 0)) max = num(r.resolvedMax);
-      return { name: String(r.name).trim(), max: max > 0 ? max : 0 };
+      return { name: String(r.name).trim(), max: max > 0 ? max : 0, short: !!r.isShortRest };
     })
     .filter((r) => r.max > 0);
   const resourceFor = (n) => resources.find((r) => r.name.toLowerCase() === n.toLowerCase());
@@ -243,10 +248,17 @@ export function lssToSheet(d) {
     actions.push(act);
   }
   for (const r of resources) {
-    if (!actions.some((a) => a.name.toLowerCase() === r.name.toLowerCase()))
-      actions.push({ name: r.name, uses: r.max });
+    if (actions.some((a) => a.name.toLowerCase() === r.name.toLowerCase())) continue;
+    const act = { name: r.name, uses: r.max };
+    if (r.short) act.rest = "short";
+    // Запас очков тратится не по одному: Наложение рук — сколько хитов лечим, ци — сколько очков.
+    if (POOL_HEAL.test(r.name)) act.poolHeal = true;
+    else if (POOL.test(r.name) || r.max >= 10) act.pool = true;
+    actions.push(act);
   }
   sheet.actions = actions;
+  // Сами заклинания в экспорт не попадают — только их ID в базе LSS. Сохраняем, чтобы сопоставить со справочником.
+  if (spellIds.length) sheet.lssSpells = [...new Set(spellIds)];
 
   // Классовые бонусы к урону — галочкой перед атакой.
   const cls = String(d?.info?.charClass?.value || "").toLowerCase();
@@ -258,8 +270,12 @@ export function lssToSheet(d) {
   return { sheet, warnings };
 }
 
-/** Число подготовленных заклинаний (их тексты в экспорт не попадают). */
-export function lssSpellCount(row) {
+/** ID подготовленных/известных заклинаний (их тексты в экспорт не попадают). */
+export function lssSpellIds(row) {
   const s = row?.spells || {};
-  return new Set([...(s.prepared || []), ...(s.book || []), ...(s.granted || []), ...(s.slotless || [])]).size;
+  return [...new Set([...(s.prepared || []), ...(s.book || []), ...(s.granted || []), ...(s.slotless || [])].map(String))];
+}
+
+export function lssSpellCount(row) {
+  return lssSpellIds(row).length;
 }

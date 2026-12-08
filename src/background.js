@@ -76,8 +76,10 @@ async function syncLabels() {
             .locked(true)
             .disableHit(true)
             .disableAttachmentBehavior(["SCALE", "ROTATION", "COPY"])
+            // Шрифт и насыщенность — как у Owlbear по умолчанию: другие начертания он может не загрузить
+            // и подставить системный шрифт с засечками.
+            .fontFamily("Roboto")
             .fontSize(Math.max(14, Math.round(b.width / 7)))
-            .fontWeight(600)
             .padding(4)
             .backgroundColor(spec.bg)
             .backgroundOpacity(0.85)
@@ -125,7 +127,7 @@ OBR.onReady(async () => {
         filter: { every: [{ key: "layer", value: "CHARACTER" }] },
       },
     ],
-    embed: { url: new URL("../menu.html", import.meta.url).href, height: 320 },
+    embed: { url: new URL("../menu.html", import.meta.url).href, height: 430 },
   });
   OBR.player.onChange((p) => {
     if (p.role !== role) {

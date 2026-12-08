@@ -69,3 +69,24 @@ test("конвертация в лист «Автобросков»", () => {
   assert.equal(by["Хитрое действие"].uses, 3);
   assert.equal(s.riders[0].damage, "3d6", "скрытая атака плута 5 уровня");
 });
+
+test("ресурсы: предметы из снаряжения не берём, Наложение рук — запас для лечения", () => {
+  const d = {
+    ...data,
+    info: { charClass: { value: "Паладин" }, level: { value: 5 } },
+    resources: {
+      a: { name: "Наложение рук", max: 25, location: "traits", isLongRest: true },
+      b: { name: "Божественный канал", max: 1, location: "traits", isShortRest: true },
+      c: { name: "Зелье лечения", current: 2, resolvedMax: 1, location: "equipment" },
+    },
+  };
+  const { sheet } = lssToSheet(d, ["id1", "id2", "id1"]);
+  const names = sheet.actions.map((a) => a.name);
+  assert.ok(!names.includes("Зелье лечения"));
+  assert.deepEqual(sheet.actions.find((a) => a.name === "Наложение рук"), { name: "Наложение рук", uses: 25, poolHeal: true });
+  assert.equal(sheet.actions.find((a) => a.name === "Божественный канал").rest, "short");
+  assert.deepEqual(sheet.lssSpells, ["id1", "id2"]);
+  assert.equal(sheet.class, "Паладин");
+  const s = parseSheet(sheet);
+  assert.equal(s.actions.find((a) => a.name === "Наложение рук").kind, "heal");
+});
