@@ -1,11 +1,11 @@
 // Панель «Автобросков» (кнопка расширения в левом верхнем углу Owlbear): персонажи, монстры, журнал.
 // В бою панель не нужна: атаки, заклинания и проверки — в меню по правому клику на токене (menu.js).
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.5.1";
-import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.5.1";
-import { searchSpells, spellToAction } from "./spells.js?v=1.5.1";
-import { renderEntry } from "./results.js?v=1.5.1";
-import * as S from "./shared.js?v=1.5.1";
+import * as E from "./engine.js?v=1.6.0";
+import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.6.0";
+import { searchSpells, spellToAction } from "./spells.js?v=1.6.0";
+import { renderEntry } from "./results.js?v=1.6.0";
+import * as S from "./shared.js?v=1.6.0";
 
 // ───────────────────────── DOM-помощник ─────────────────────────
 function h(tag, props = {}, ...kids) {
@@ -127,12 +127,22 @@ function addMine(raw) {
   putSheet(withOldSpells(raw, library()[raw.name]));
 }
 
-/** Заклинания, добавленные из справочника, не теряются при повторной загрузке из LSS. */
+/**
+ * Повторная загрузка из LSS не теряет ручную работу: заклинания из справочника и всё, что настроено
+ * в «Способностях» (custom), остаётся; ручная правка способности важнее версии из LSS.
+ */
 function withOldSpells(raw, prev) {
-  if (!prev?.actions) return raw;
-  const names = new Set((raw.actions || []).map((a) => a.name.toLowerCase()));
-  const extra = prev.actions.filter((a) => (a.spell || a.level >= 1) && !names.has(a.name.toLowerCase()));
-  return extra.length ? { ...raw, actions: [...(raw.actions || []), ...extra] } : raw;
+  if (!prev) return raw;
+  const lower = (x) => x.name.toLowerCase();
+  const keep = (prev.actions || []).filter((a) => a.spell || a.level >= 1 || a.custom);
+  const keepNames = new Set(keep.map(lower));
+  const actions = [...(raw.actions || []).filter((a) => !keepNames.has(lower(a))), ...keep];
+  const keepR = (prev.riders || []).filter((r) => r.custom);
+  const riders = [...(raw.riders || []).filter((r) => !keepR.some((k) => lower(k) === lower(r))), ...keepR];
+  const out = { ...raw, actions };
+  if (riders.length) out.riders = riders;
+  if (prev.extraAttackSet) Object.assign(out, { extraAttack: prev.extraAttack, extraAttackSet: true });
+  return out;
 }
 
 /** Поставить лист на выделенные токены. Только мастер; owner — игрок, чей это персонаж. */
@@ -306,6 +316,7 @@ function render() {
   if (!ui.sceneReady) return r.replaceChildren(h("div", { class: "empty" }, "Откройте сцену, чтобы начать."));
   if (ui.view?.kind === "edit") return r.replaceChildren(viewEditor());
   if (ui.view?.kind === "spells") return r.replaceChildren(viewSpells());
+  if (ui.view?.kind === "abilities") return r.replaceChildren(viewAbilities());
   const tabs = isGM()
     ? [
         ["pcs", "Персонажи"],
@@ -358,6 +369,7 @@ function card({ name, raw, mode, owner = null, player = "" }) {
         `КД ${sheet.ac}`,
         `ХП ${sheet.hp}`,
         sheet.type === "pc" ? `заклинаний ${spells}${lssN && !spells ? ` (в LSS ${lssN})` : ""}` : `действий ${sheet.actions.length}`,
+        sheet.extraAttack > 1 ? `${sheet.extraAttack} атаки за действие` : null,
       ].filter(Boolean).join(" · ")
     : null;
   const hpOf = (c) => `${c.state.hp.cur}/${c.state.hp.max}${c.state.hp.temp ? ` +${c.state.hp.temp}` : ""}`;
@@ -382,6 +394,7 @@ function card({ name, raw, mode, owner = null, player = "" }) {
       }),
     );
   }
+  if (mode !== "player") buttons.push(btn("Способности", () => ((ui.view = { kind: "abilities", name, form: null }), render())));
   if (mode !== "player" && sheet?.type === "pc") buttons.push(btn("Заклинания", () => ((ui.view = { kind: "spells", name, q: "" }), render())));
   if (mode !== "player") buttons.push(btn("JSON", () => ((ui.view = { kind: "edit", name, text: JSON.stringify(raw, null, 2) }), render())));
   if (mode !== "mine" && onMap.length) buttons.push(btn("снять с карты", async () => (await unbind(name, owner), render())));
@@ -686,6 +699,221 @@ function viewEditor() {
       ),
       h("small", { class: "hint" }, "Формат листа — в README, раздел «Формат листа (JSON)»."),
     ),
+  );
+}
+
+// ── способности: атаки, умения, добавки к попаданию ──
+const KINDS = [
+  ["attack", "Атака (бросок попадания)"],
+  ["save", "Спасбросок цели"],
+  ["damage", "Урон без броска"],
+  ["heal", "Лечение"],
+  ["temp", "Временные хиты"],
+  ["note", "Умение без броска (отметить)"],
+];
+const splitDice = (str) => {
+  const terms = E.parseDice(str || "");
+  const type = terms.find((t) => t.type)?.type || "";
+  const dice = String(str || "").replace(/[^\dкdд+\-\s]+/gi, " ").replace(/\s+/g, "").replace(/[кд]/gi, "d");
+  return { dice, type };
+};
+
+function actionToForm(a, p) {
+  const src = a.damage || a.heal || a.temp || "";
+  const { dice, type } = splitDice(src);
+  return {
+    what: "action",
+    orig: a.name,
+    name: a.name,
+    type: KINDS.some(([k]) => k === p?.kind) ? p.kind : "note",
+    bonus: p?.kind === "attack" ? p.bonus : 0,
+    ability: p?.save || "dex",
+    dc: p?.dc ?? 13,
+    half: !!p?.half,
+    dice,
+    dtype: type,
+    effect: a.effect || "",
+    usage: a.cost ? "cost" : a.uses ? "own" : "none",
+    uses: a.uses || 1,
+    rest: a.rest === "short" ? "short" : "long",
+    cost: a.cost || "",
+    self: !!a.self,
+    conc: !!a.concentration,
+  };
+}
+
+function formToAction(f, orig = {}) {
+  const a = { name: f.name.trim(), custom: true };
+  if (orig.note) a.note = orig.note;
+  const dmg = f.dice ? `${f.dice}${f.dtype ? " " + f.dtype : ""}` : "";
+  if (f.type === "attack") Object.assign(a, { attack: Number(f.bonus) || 0 }, dmg ? { damage: dmg } : {});
+  if (f.type === "save") Object.assign(a, { save: f.ability, dc: Number(f.dc) || 10 }, dmg ? { damage: dmg } : {}, f.half && dmg ? { half: true } : {});
+  if (f.type === "damage") a.damage = dmg;
+  if (f.type === "heal") Object.assign(a, { heal: f.dice }, f.self ? { self: true } : {});
+  if (f.type === "temp") Object.assign(a, { temp: f.dice }, f.self ? { self: true } : {});
+  if (f.effect.trim()) a.effect = f.effect.trim();
+  if (f.usage === "own") Object.assign(a, { uses: Math.max(1, Number(f.uses) || 1) }, f.rest === "short" ? { rest: "short" } : {});
+  if (f.usage === "cost" && f.cost) a.cost = f.cost;
+  if (f.conc) a.concentration = true;
+  return a;
+}
+
+const riderToForm = (r) => {
+  const { dice, type } = splitDice(r.damage);
+  return { what: "rider", orig: r.name, name: r.name, dice, dtype: type, slot: !!r.level, level: r.level || 1, perLevel: r.perLevel || "", maxLevel: r.maxLevel || 9 };
+};
+const formToRider = (f) => {
+  const r = { name: f.name.trim(), damage: `${f.dice}${f.dtype ? " " + f.dtype : ""}`, custom: true };
+  if (f.slot) Object.assign(r, { level: Math.max(1, Number(f.level) || 1) }, f.perLevel ? { perLevel: f.perLevel } : {}, Number(f.maxLevel) < 9 ? { maxLevel: Number(f.maxLevel) } : {});
+  return r;
+};
+
+function viewAbilities() {
+  const v = ui.view;
+  const raw = library()[v.name];
+  if (!raw) {
+    ui.view = null;
+    return h("div");
+  }
+  const { sheet } = parsed(raw);
+  const acts = (raw.actions || []).filter((a) => !(a.spell || a.level >= 1));
+  const resources = acts.filter((a) => a.uses > 0 && a.name !== v.form?.orig).map((a) => a.name);
+  const save = async (next, msg) => {
+    try {
+      E.parseSheet(next);
+    } catch (e) {
+      v.err = e.message;
+      return render();
+    }
+    await putSheet(next);
+    v.form = null;
+    v.err = "";
+    flash(msg);
+    render();
+  };
+  const rowBtns = (onEdit, onDel) => h("span", { class: "row-btns" }, h("button", { class: "mini", title: "изменить", onclick: onEdit }, "✎"), h("button", { class: "mini", title: "удалить", onclick: onDel }, "×"));
+  const list = acts.map((a) => {
+    const p = sheet?.actions.find((x) => x.name === a.name);
+    const editable = !p || KINDS.some(([k]) => k === p.kind);
+    return h(
+      "div",
+      { class: "ab-row" },
+      h("div", { class: "ab-text" }, h("b", {}, a.name), h("small", {}, p ? E.describeAction(p, sheet) : "")),
+      rowBtns(
+        () => (editable ? ((v.form = actionToForm(a, p)), (v.err = ""), render()) : ((ui.view = { kind: "edit", name: v.name, text: JSON.stringify(raw, null, 2) }), render())),
+        () => save({ ...raw, actions: (raw.actions || []).filter((x) => x !== a) }, `«${a.name}» удалено`),
+      ),
+    );
+  });
+  const riders = (raw.riders || []).map((r) =>
+    h(
+      "div",
+      { class: "ab-row" },
+      h("div", { class: "ab-text" }, h("b", {}, r.name), h("small", {}, `+${r.damage} к попаданию${r.level ? ` · ячейка от ${r.level} ур.${r.perLevel ? `, +${r.perLevel} за уровень` : ""}` : ""}`)),
+      rowBtns(
+        () => ((v.form = riderToForm(r)), (v.err = ""), render()),
+        () => save({ ...raw, riders: (raw.riders || []).filter((x) => x !== r) }, `«${r.name}» удалена`),
+      ),
+    ),
+  );
+  return h(
+    "div",
+    { class: "view ab-view" },
+    h("div", { class: "row" }, h("button", { class: "mini", onclick: () => ((ui.view = null), render()) }, "← назад"), h("b", { class: "grow" }, `Способности: ${v.name}`)),
+    h(
+      "label",
+      { class: "check" },
+      "Атак за действие «Атака»: ",
+      h(
+        "select",
+        { onchange: (e) => save({ ...raw, extraAttack: Number(e.target.value), extraAttackSet: true }, "Сохранено") },
+        [1, 2, 3, 4].map((n) => h("option", { value: String(n), selected: (sheet?.extraAttack || 1) === n }, String(n))),
+      ),
+    ),
+    h("h3", {}, "Атаки и умения"),
+    list.length ? h("div", { class: "ab-list" }, list) : h("p", { class: "hint" }, "Пока ни одной."),
+    h("h3", {}, "Добавки к попаданию"),
+    h("p", { class: "hint" }, "Кара, скрытая атака, метка охотника: после попадания в окне атаки появится кнопка — добавить к этому удару."),
+    riders.length ? h("div", { class: "ab-list" }, riders) : null,
+    v.form
+      ? abilityForm(v, raw, resources, save)
+      : h(
+          "div",
+          { class: "add-row" },
+          h("button", { class: "mini primary", onclick: () => ((v.form = actionToForm({ name: "" }, { kind: "attack", bonus: 0 })), (v.form.orig = null), (v.err = ""), render()) }, "+ Способность"),
+          h("button", { class: "mini", onclick: () => ((v.form = riderToForm({ name: "", damage: "1d6" })), (v.form.orig = null), (v.err = ""), render()) }, "+ Добавка к попаданию"),
+        ),
+  );
+}
+
+function abilityForm(v, raw, resources, save) {
+  const f = v.form;
+  const input = (key, type = "text", attrs = {}) =>
+    h("input", { type, value: String(f[key] ?? ""), oninput: (e) => (f[key] = type === "number" ? e.target.value : e.target.value), ...attrs });
+  const field = (label, control, cls = "") => h("label", { class: `field ${cls}` }, h("span", {}, label), control);
+  const select = (key, options, rerender = false) =>
+    h(
+      "select",
+      { onchange: (e) => ((f[key] = e.target.value), rerender && render()) },
+      options.map(([val, label]) => h("option", { value: val, selected: String(f[key]) === String(val) }, label)),
+    );
+  const check = (key, label, rerender = false) =>
+    h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!f[key], onchange: (e) => ((f[key] = e.target.checked), rerender && render()) }), ` ${label}`);
+  const types = [["", "— без типа —"], ...E.DAMAGE_NAMES.map((n) => [n, n])];
+  const abil = E.ABILITIES.map((a) => [a, E.ABILITY_RU_FULL[a]]);
+  const fields = [field("Название", input("name"), "wide")];
+  if (f.what === "rider") {
+    fields.push(field("Кубики", input("dice", "text", { placeholder: "2d8" })), field("Тип урона", select("dtype", types)));
+    fields.push(h("div", { class: "wide" }, check("slot", "тратит ячейку заклинаний", true)));
+    if (f.slot)
+      fields.push(field("С уровня", input("level", "number", { min: "1", max: "9" })), field("+ за уровень выше", input("perLevel", "text", { placeholder: "1d8" })), field("До уровня", input("maxLevel", "number", { min: "1", max: "9" })));
+  } else {
+    fields.push(field("Что делает", select("type", KINDS, true), "wide"));
+    if (f.type === "attack") fields.push(field("Бонус к попаданию", input("bonus", "number")));
+    if (f.type === "save") fields.push(field("Спасбросок цели", select("ability", abil)), field("СЛ", input("dc", "number")));
+    if (["attack", "save", "damage", "heal", "temp"].includes(f.type))
+      fields.push(field(f.type === "heal" ? "Лечение" : f.type === "temp" ? "Врем. хиты" : "Урон", input("dice", "text", { placeholder: "2d6+3" })));
+    if (["attack", "save", "damage"].includes(f.type)) fields.push(field("Тип урона", select("dtype", types)));
+    if (f.type === "save") fields.push(h("div", { class: "wide" }, check("half", "половина урона при успехе")));
+    if (f.type === "heal" || f.type === "temp") fields.push(h("div", { class: "wide" }, check("self", "только на себя")));
+    fields.push(field(f.type === "save" ? "Эффект при провале" : "Эффект", input("effect", "text", { placeholder: "например: сбит с ног" }), "wide"));
+    fields.push(
+      field(
+        "Использования",
+        select("usage", [["none", "без ограничений"], ["own", "свои: N раз"], ...(resources.length ? [["cost", "тратит другое умение"]] : [])], true),
+        "wide",
+      ),
+    );
+    if (f.usage === "own") fields.push(field("Сколько раз", input("uses", "number", { min: "1" })), field("Восстанавливается", select("rest", [["long", "долгий отдых"], ["short", "короткий отдых"]])));
+    if (f.usage === "cost") fields.push(field("Тратит", select("cost", [["", "— выберите —"], ...resources.map((n) => [n, n])]), "wide"));
+    fields.push(h("div", { class: "wide" }, check("conc", "концентрация")));
+  }
+  const submit = () => {
+    const name = String(f.name || "").trim();
+    if (!name) return ((v.err = "Укажите название."), render());
+    if (f.what !== "rider" && f.type !== "note" && f.type !== "save" && !f.dice) return ((v.err = "Укажите кубики."), render());
+    if (f.what === "rider") {
+      if (!f.dice) return ((v.err = "Укажите кубики."), render());
+      const list = (raw.riders || []).filter((r) => r.name !== f.orig);
+      if (list.some((r) => r.name.toLowerCase() === name.toLowerCase())) return ((v.err = `Добавка «${name}» уже есть.`), render());
+      return save({ ...raw, riders: [...list, formToRider(f)] }, `«${name}» сохранена`);
+    }
+    const all = raw.actions || [];
+    const orig = all.find((a) => a.name === f.orig) || {};
+    if (all.some((a) => a.name !== f.orig && a.name.toLowerCase() === name.toLowerCase())) return ((v.err = `«${name}» уже есть.`), render());
+    const next = formToAction(f, orig);
+    const actions = f.orig ? all.map((a) => (a.name === f.orig ? next : a)) : [...all, next];
+    // переименовали ресурс — поправить ссылки «тратит»
+    if (f.orig && f.orig !== name) for (const a of actions) if (a.cost === f.orig) a.cost = name;
+    return save({ ...raw, actions }, `«${name}» сохранено`);
+  };
+  return h(
+    "div",
+    { class: "card ab-form" },
+    h("div", { class: "tool-head" }, h("b", {}, f.orig ? `Изменить «${f.orig}»` : f.what === "rider" ? "Новая добавка к попаданию" : "Новая способность")),
+    h("div", { class: "form" }, fields),
+    v.err ? h("div", { class: "err" }, v.err) : null,
+    h("div", { class: "add-row" }, h("button", { class: "mini primary", onclick: submit }, "Сохранить"), h("button", { class: "mini", onclick: () => ((v.form = null), (v.err = ""), render()) }, "Отмена")),
   );
 }
 

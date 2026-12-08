@@ -236,6 +236,19 @@ try {
   await pl.$eval("#app input.search", (el) => ((el.value = ""), el.dispatchEvent(new Event("input"))));
   await panel(pl, "p06-player-spells");
   await click(pl, "#app button", "← назад");
+  // способности: список и форма новой способности (спасбросок с уроном и расходом ресурса)
+  await click(pl, "#app .card button", "Способности");
+  await panel(pl, "p09-player-abilities");
+  await click(pl, "#app button", "+ Способность");
+  await pl.$$eval("#app .ab-form select", (ss) => {
+    const t = ss.find((s) => [...s.options].some((o) => o.value === "save"));
+    t.value = "save";
+    t.dispatchEvent(new Event("change"));
+  });
+  await wait(300);
+  await panel(pl, "p10-player-ability-form");
+  await click(pl, "#app .ab-form button", "Отмена");
+  await click(pl, "#app button", "← назад");
   await click(pl, "#app .card button", "JSON");
   await panel(pl, "p07-player-json");
   await click(pl, "#app button", "← назад");
@@ -252,7 +265,7 @@ try {
   await menu(pl, f, "m05-player-menu-spells");
   await click(f, "button.act", "Благословение");
   await menu(pl, f, "m06-player-menu-concentration");
-  await click(f, ".tab", "Оружие");
+  await click(f, ".tab", "Атаки");
 
   // Несколько листов: атакует последний выделенный на карте свой токен
   await pl.evaluate(() => window.__OBR_MOCK__.popover.close("dnd-autoroll/toast"));
@@ -262,6 +275,14 @@ try {
   const w1 = await whoText(f);
   if (!w1.includes("Тень")) issues.push(`m07: игрок выделил Тень, а атакует «${w1.trim()}»`);
   await menu(pl, f, "m07-player-menu-last-selected");
+  // попадание (кубик подменён на 20 — крит): под ударом кнопки добавок, у Тени — «Скрытая атака»
+  await f.evaluate(() => (Math.random = () => 0.999));
+  await click(f, "button.act", "Рапира");
+  if (!(await f.$("#menu .offer"))) issues.push("m07b: после попадания нет кнопок добавок (Скрытая атака)");
+  await menu(pl, f, "m07b-player-menu-hit-offer");
+  await click(f, "#menu .offer button", "Скрытая атака");
+  if (await f.$("#menu .offer")) issues.push("m07b: добавка применена, а кнопка осталась");
+  await popover(pl, "t03-result-rider");
   // правый клик по своему другому листу — это цель, атакующий не меняется
   f = await menuOn(pl, "hero");
   const w2 = await whoText(f);

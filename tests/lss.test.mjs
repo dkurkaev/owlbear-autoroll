@@ -90,3 +90,42 @@ test("ресурсы: предметы из снаряжения не берём
   const s = parseSheet(sheet);
   assert.equal(s.actions.find((a) => a.name === "Наложение рук").kind, "heal");
 });
+
+test("способности из текста LSS: спасбросок с СЛ и уроном по формулам, расход ресурса, доп. атака", async () => {
+  const { lssAbilities } = await import("../src/lss.js");
+  const t = (text, marks) => ({ type: "text", text, ...(marks ? { marks: marks.map((m) => ({ type: m })) } : {}) });
+  const para = (...content) => ({ type: "paragraph", content });
+  const doc = (...content) => ({ value: { data: { type: "doc", content } } });
+  const d = {
+    text: {
+      attacks: doc(para(t("Если вы в свой ход совершаете действие Атака, вы можете совершить две атаки вместо одной."))),
+      traits: doc(
+        { type: "resource", attrs: { id: "r1" } },
+        para(t("Гром небес", ["bold"])),
+        para(
+          t("Существа рядом совершают спасбросок Телосложения ("),
+          { type: "formula", attrs: { formula: "8+[CHA]+[PROF]", label: "Сл" } },
+          t("). Провал: "),
+          { type: "formula", attrs: { formula: "(2*[PROF])d6", label: "" } },
+          t(" звукового урона ("),
+          { type: "roller", content: [t("2к6")] },
+          t(" за очко мастерства) и сбит с ног. Успех: половина урона."),
+        ),
+        // реакция без СЛ — не способность для атаки
+        para(t("Если вы проваливаете спасбросок Ловкости, вы можете реакцией бросить "), { type: "roller", content: [t("1d4")] }, t(".")),
+      ),
+    },
+  };
+  const { actions, extraAttack } = lssAbilities(d, { CHA: 3, PROF: 3 }, [{ id: "r1", name: "Канал", max: 1 }]);
+  assert.equal(extraAttack, 2);
+  assert.equal(actions.length, 1);
+  const a = actions[0];
+  assert.equal(a.name, "Гром небес");
+  assert.equal(a.save, "con");
+  assert.equal(a.dc, 14);
+  assert.equal(a.damage, "6d6 звук"); // урон — первые кубики после «Провал», а не пояснение 2к6
+  assert.equal(a.half, true);
+  assert.equal(a.effect, "сбит с ног");
+  assert.equal(a.cost, "Канал");
+  assert.match(a.note, /\(СЛ 14\)/);
+});

@@ -6,15 +6,15 @@
 //  • выделили сначала своего, потом Shift+клик по целям — ходит первый выделенный;
 //  • ⇄ меняет местами: цель становится атакующим, а атакующий — целью.
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.5.1";
-import * as S from "./shared.js?v=1.5.1";
+import * as E from "./engine.js?v=1.6.0";
+import * as S from "./shared.js?v=1.6.0";
 
 const st = {
   me: null,
   sel: [],
   items: [],
   mode: 0,
-  riders: new Set(),
+  offer: null, // после попадания: { actorId, hits, used } — можно добавить кару, скрытую атаку…
   busy: false,
   forced: null, // после ⇄: { actor, targets, sel }
 };
@@ -40,6 +40,15 @@ async function load() {
 
 const isGM = () => st.me.role === "GM";
 
+function combatants() {
+  const cs = new Map();
+  for (const it of st.items) {
+    const c = S.toCombatant(it);
+    if (c?.sheet) cs.set(it.id, c);
+  }
+  return cs;
+}
+
 function resolve() {
   const items = new Map(st.items.map((i) => [i.id, i]));
   const cs = new Map();
@@ -53,7 +62,7 @@ function resolve() {
 function setActive(id) {
   S.store.set(S.actorKey(), id || null);
   st.forced = null;
-  st.riders.clear();
+  st.offer = null;
 }
 
 async function run(make) {
@@ -65,10 +74,7 @@ async function run(make) {
     if (!ctx.actor) return;
     const res = make(ctx);
     if (!res) return;
-    for (const r of [res].flat()) {
-      if (r.ridersUsed) st.riders.clear();
-      await S.commitResult(r, st.me);
-    }
+    for (const r of [res].flat()) await S.commitResult(r, st.me);
     st.mode = 0;
   } catch (e) {
     OBR.notification.show(e.message, "ERROR");
@@ -81,7 +87,44 @@ async function run(make) {
 }
 
 const act = (name) =>
-  run(({ actor, targets }) => E.performAction({ actor, targets, actionName: name, mode: st.mode, riders: [...st.riders] }));
+  run(({ actor, targets }) => {
+    const res = E.performAction({ actor, targets, actionName: name, mode: st.mode });
+    // попадания атакой — к ним можно добавить кару, скрытую атаку и т.п. (кнопки появятся в окне)
+    const spell = actor.sheet.actions.find((x) => x.name === name)?.spell;
+    st.offer = !spell && res.hits?.length && actor.sheet.riders.length ? { actorId: actor.id, hits: res.hits, used: new Set() } : null;
+    return res;
+  });
+
+/** Добавка к уже случившемуся попаданию hits[hitIndex]. */
+const addRider = (hitIndex, opt) =>
+  run(({ actor }) => {
+    const hit = st.offer?.hits[hitIndex];
+    const target = hit && combatants().get(hit.targetId);
+    if (!hit || !target) return null;
+    st.offer.used.add(`${hitIndex}:${opt.rider}`);
+    return E.applyRider({ actor, target, rider: opt.rider, level: opt.level, hit });
+  });
+
+/** Кнопки добавок под последним ударом: «Божественная кара · 1 ур. +2d8», «Скрытая атака +3d6». */
+function offerView(actor) {
+  const o = st.offer;
+  if (!o || o.actorId !== actor.id) return null;
+  const opts = E.riderOptions(actor);
+  const rows = o.hits
+    .map((hit, i) => {
+      const left = opts.filter((x) => !o.used.has(`${i}:${x.rider}`));
+      if (!left.length) return null;
+      const label = `${o.hits.length > 1 ? `${i + 1}-й удар · ` : ""}попадание по «${hit.target}»${hit.crit ? " · КРИТ" : ""}`;
+      return h(
+        "div",
+        { class: `offer ${hit.crit ? "crit" : ""}` },
+        h("div", { class: "offer-head" }, label),
+        h("div", { class: "offer-btns" }, left.map((x) => h("button", { class: "mini", disabled: st.busy, onclick: () => addRider(i, x) }, `${x.label} `, h("b", {}, `+${x.dice}`)))),
+      );
+    })
+    .filter(Boolean);
+  return rows.length ? rows : null;
+}
 
 function stateEntry(actor, title, icon, state) {
   return { entry: { id: E.uid(), ts: Date.now(), actor: actor.name, actorId: actor.id, title, icon, lines: [], warns: [] }, states: { [actor.id]: state } };
@@ -168,7 +211,7 @@ function render() {
       onclick: () => {
         S.store.set(S.actorKey(), swapTo.id);
         st.forced = { actor: swapTo.id, targets: actor ? [actor.id] : [], sel: [...st.sel] };
-        st.riders.clear();
+        st.offer = null;
         render();
       },
     },
@@ -188,14 +231,6 @@ function render() {
   }
 
   const seg = (m, label) => h("button", { class: `seg ${st.mode === m ? "on" : ""}`, onclick: () => ((st.mode = st.mode === m ? 0 : m), render()) }, label);
-  const riders = actor.sheet.riders.map((r, i) =>
-    h(
-      "label",
-      { class: "rider", title: "добавится к следующему попаданию" },
-      h("input", { type: "checkbox", checked: st.riders.has(i), onchange: (e) => (e.target.checked ? st.riders.add(i) : st.riders.delete(i)) }),
-      ` ${r.name} +${r.damage}`,
-    ),
-  );
   const nSpells = spellsOf(actor.sheet).length;
   const tab = S.store.get(TAB_KEY, "weapons");
   const tabBtn = (id, label) => h("button", { class: `tab ${tab === id ? "active" : ""}`, onclick: () => (S.store.set(TAB_KEY, id), render()) }, label);
@@ -205,8 +240,8 @@ function render() {
       head,
       tgt,
       h("div", { class: "segs" }, seg(-1, "Помеха"), seg(0, "Обычно"), seg(1, "Преим.")),
-      riders.length ? h("div", { class: "riders" }, riders) : null,
-      h("nav", { class: "tabs" }, tabBtn("weapons", "Оружие"), tabBtn("spells", nSpells ? `Заклинания · ${nSpells}` : "Заклинания")),
+      ...(offerView(actor) || []),
+      h("nav", { class: "tabs" }, tabBtn("weapons", "Атаки"), tabBtn("spells", nSpells ? `Заклинания · ${nSpells}` : "Заклинания")),
       h("div", { class: "body" }, tab === "spells" ? spellsView(actor) : weaponsView(actor)),
     ].filter(Boolean),
   );

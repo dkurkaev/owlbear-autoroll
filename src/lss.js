@@ -6,7 +6,7 @@
 // СЛ и бонус атаки заклинаний, список атак (weaponsList), ресурсы (как счётчики использований).
 // Чего нет в экспорте: тексты заклинаний — LSS хранит только их ID, их нужно добавить вручную.
 
-import { ABILITIES, SKILLS, knownDamageType, parseDice } from "./engine.js?v=1.5.1";
+import { ABILITIES, SKILLS, knownDamageType, parseDice } from "./engine.js?v=1.6.0";
 
 const num = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
@@ -219,7 +219,7 @@ export function lssToSheet(d, spellIds = []) {
       let max = num(r.max);
       if (!(max > 0)) max = calc(r.maxExpr, vars);
       if (!(max > 0)) max = num(r.resolvedMax);
-      return { name: String(r.name).trim(), max: max > 0 ? max : 0, short: !!r.isShortRest };
+      return { id: r.id, name: String(r.name).trim(), max: max > 0 ? max : 0, short: !!r.isShortRest };
     })
     .filter((r) => r.max > 0);
   const resourceFor = (n) => resources.find((r) => r.name.toLowerCase() === n.toLowerCase());
@@ -269,6 +269,14 @@ export function lssToSheet(d, spellIds = []) {
     else if (POOL.test(r.name) || r.max >= 10) act.pool = true;
     actions.push(act);
   }
+  // Способности, описанные текстом с формулами (Богохульство: спасбросок Мудрости, СЛ, урон), и «Дополнительная атака».
+  const ab = lssAbilities(d, vars, resources);
+  for (const a of ab.actions) if (!actions.some((x) => x.name.toLowerCase() === a.name.toLowerCase())) actions.push(a);
+  if (ab.extraAttack > 1) sheet.extraAttack = ab.extraAttack;
+  if (ab.actions.length || ab.extraAttack > 1)
+    warnings.push(
+      `Из текста LSS взято: ${[...ab.actions.map((a) => a.name), ab.extraAttack > 1 ? `атак за действие — ${ab.extraAttack}` : null].filter(Boolean).join(", ")}. Проверьте в «Способностях» — там же добавляются остальные.`,
+    );
   sheet.actions = actions;
   // Сами заклинания в экспорт не попадают — только их ID в базе LSS. Сохраняем, чтобы сопоставить со справочником.
   if (spellIds.length) sheet.lssSpells = [...new Set(spellIds)];
@@ -277,10 +285,122 @@ export function lssToSheet(d, spellIds = []) {
   const cls = String(d?.info?.charClass?.value || "").toLowerCase();
   const riders = [];
   if (/плут|rogue/.test(cls) && level) riders.push({ name: "Скрытая атака", damage: `${Math.ceil(level / 2)}d6` });
-  if (/паладин|paladin/.test(cls) && level >= 2) riders.push({ name: "Божественная кара", damage: "2d8 излучение", level: 1 });
+  // Кара: 2d8 за ячейку 1-го уровня и +1d8 за каждый уровень выше, максимум 5d8 (ячейка 4-го уровня).
+  if (/паладин|paladin/.test(cls) && level >= 2) riders.push({ name: "Божественная кара", damage: "2d8 излучение", level: 1, perLevel: "1d8", maxLevel: 4 });
   if (riders.length) sheet.riders = riders;
 
   return { sheet, warnings };
+}
+
+// ───────────────────────── способности из текста ─────────────────────────
+// В LSS умения записаны свободным текстом (разделы «Атаки», «Умения», «Особенности», «Черты») с формулами
+// ({formula: "8+[CHA]+[PROF]", label: "Сл"}) и бросками ({roller: "2к8"}). Берём только однозначное:
+// «спасбросок <характеристики> (СЛ …) … <кубики> <тип> урона» и «две атаки вместо одной». Остальное игрок
+// добавит в редакторе способностей.
+
+const SAVE_OF = { силы: "str", ловкости: "dex", телосложения: "con", интеллекта: "int", мудрости: "wis", харизмы: "cha" };
+
+/** Абзац tiptap → { text, formulas: [{formula, label}], rollers: [текст], marked: весь текст жирный/курсив } */
+function paragraphOf(node) {
+  const out = { text: "", formulas: [], rollers: [], marked: true, any: false };
+  const walk = (n) => {
+    if (!n) return;
+    if (n.type === "text") {
+      out.text += n.text || "";
+      out.any = true;
+      if (!(n.marks || []).some((m) => m.type === "bold" || m.type === "italic")) out.marked = false;
+    } else if (n.type === "formula") {
+      out.formulas.push({ formula: n.attrs?.formula || "", label: String(n.attrs?.label || "").trim() });
+      out.text += ` ⟨F${out.formulas.length - 1}⟩ `;
+    } else if (n.type === "roller") {
+      const t = (n.content || []).map((c) => c.text || "").join("");
+      out.rollers.push(t);
+      out.text += ` ⟨R${out.rollers.length - 1}⟩ `;
+    } else (n.content || []).forEach(walk);
+  };
+  (node.content || []).forEach(walk);
+  out.text = out.text.replace(/\s+/g, " ").trim();
+  return out;
+}
+
+/** «(2*[PROF])d6» или «2к6» → «6d6». */
+function diceOf(expr, vars) {
+  const m = /^\s*(.+?)\s*[dкд]\s*(\d+)\s*([+-].+)?$/i.exec(String(expr));
+  if (!m) return "";
+  const n = /^\d+$/.test(m[1]) ? +m[1] : calc(m[1].replace(/^\((.*)\)$/, "$1"), vars);
+  if (!(n > 0)) return "";
+  const plus = m[3] ? calc(m[3], vars) : 0;
+  return `${n}d${m[2]}${plus ? (plus > 0 ? `+${plus}` : plus) : ""}`;
+}
+
+export function lssAbilities(d, vars, resources = []) {
+  const actions = [];
+  let extraAttack = 1;
+  const byId = new Map(resources.map((r) => [r.id, r.name]));
+  for (const key of ["attacks", "traits", "features", "feats"]) {
+    const doc = d?.text?.[key]?.value?.data;
+    if (!doc?.content) continue;
+    let resource = ""; // ресурс, под которым описано умение (Божественный канал → Богохульство)
+    let title = "";
+    for (const node of doc.content) {
+      if (node.type === "resource") {
+        resource = byId.get(node.attrs?.id) || "";
+        title = "";
+        continue;
+      }
+      if (node.type !== "paragraph") continue;
+      const p = paragraphOf(node);
+      if (!p.text) continue;
+      const many = /(две|три|четыре)\s+атаки\s+вместо\s+одной/i.exec(p.text);
+      if (many) extraAttack = Math.max(extraAttack, { две: 2, три: 3, четыре: 4 }[many[1].toLowerCase()]);
+      // Заголовок умения — короткий абзац, весь жирный или курсив: «Богохульство (Blaspheme)»
+      if (p.any && p.marked && p.text.length <= 70 && !p.formulas.length) {
+        title = p.text.replace(/\s*\([A-Za-z][^)]*\)\s*/g, " ").replace(/[.:]+$/, "").trim();
+        continue;
+      }
+      const save = /спасброс\S*\s+(силы|ловкости|телосложения|интеллекта|мудрости|харизмы)/i.exec(p.text);
+      if (!save || /если вы проваливаете спасбросок/i.test(p.text)) continue;
+      const dcF = p.formulas.find((f) => /^сл$/i.test(f.label));
+      const dc = dcF ? calc(dcF.formula, vars) : +(/СЛ\s*(\d+)/i.exec(p.text)?.[1] || NaN);
+      if (!(dc > 0)) continue;
+      // урон — первые кубики после «Провал» (а не пояснение вроде «2к6 за каждое очко мастерства»)
+      const dice = [...p.text.matchAll(/⟨([FR])(\d+)⟩/g)]
+        .map((m) => ({ at: m.index, f: m[1] === "F" ? p.formulas[+m[2]] : null, roll: m[1] === "R" ? p.rollers[+m[2]] : null }))
+        .filter((x) => x.f !== dcF)
+        .map((x) => ({ at: x.at, dice: diceOf(x.f ? x.f.formula : x.roll, vars) }))
+        .filter((x) => x.dice);
+      const failAt = p.text.search(/провал/i);
+      const damage = (dice.find((x) => failAt >= 0 && x.at > failAt) || dice[0])?.dice || "";
+      const type = knownDamageType(/([а-яё]+)\s+урона/i.exec(p.text)?.[1] || "");
+      const act = { name: title || resource || "Способность", save: SAVE_OF[save[1].toLowerCase()], dc };
+      if (damage) {
+        act.damage = `${damage}${type ? " " + type : ""}`;
+        if (/успех[^.]*половин/i.test(p.text)) act.half = true;
+        const eff = /урона[^.]*?\s+и\s+([^.]+?)\./i.exec(p.text)?.[1];
+        if (eff && !/⟨[FR]/.test(eff)) act.effect = eff.trim();
+      } else {
+        const eff = /провал:?\s*([^.—]+)/i.exec(p.text)?.[1];
+        if (eff) act.effect = eff.trim().slice(0, 90);
+      }
+      const res = resources.find((r) => r.name === resource);
+      if (res && res.name !== act.name) act.cost = res.name;
+      // описание — с посчитанными формулами: «(СЛ 15)», «6d6»
+      act.note = p.text
+        .replace(/\s*⟨([FR])(\d+)⟩\s*/g, (_, kind, i) => {
+          if (kind === "R") return ` ${p.rollers[+i]} `;
+          const f = p.formulas[+i];
+          const v = /^сл$/i.test(f.label) ? `СЛ ${calc(f.formula, vars)}` : diceOf(f.formula, vars) || String(calc(f.formula, vars));
+          return ` ${v} `;
+        })
+        .replace(/\(\s+/g, "(")
+        .replace(/\s+\)/g, ")")
+        .replace(/\s{2,}/g, " ")
+        .slice(0, 400);
+      actions.push(act);
+      title = "";
+    }
+  }
+  return { actions, extraAttack };
 }
 
 /** ID подготовленных/известных заклинаний (их тексты в экспорт не попадают). */

@@ -58,6 +58,9 @@ const DAMAGE_TYPES = [
   ["силовое поле", ["силов", "force"]],
 ];
 
+/** Канонические типы урона — для выпадающих списков. */
+export const DAMAGE_NAMES = DAMAGE_TYPES.map(([canon]) => canon);
+
 // ───────────────────────── мелочи ─────────────────────────
 
 const lower = (s) => String(s ?? "").trim().toLowerCase();
@@ -301,7 +304,17 @@ export function parseSheet(input) {
     const terms = parseDice(r?.damage);
     if (!r?.name || !terms.length) errs.push(`riders[${i + 1}]: нужны name и damage`);
     const lvl = num(r?.level);
-    return { name: String(r?.name ?? `Бонус ${i + 1}`), damage: String(r?.damage ?? ""), terms, level: lvl >= 1 && lvl <= 9 ? lvl : 0 };
+    const per = r?.perLevel ? parseDice(r.perLevel) : [];
+    const maxL = num(r?.maxLevel);
+    return {
+      name: String(r?.name ?? `Бонус ${i + 1}`),
+      damage: String(r?.damage ?? ""),
+      terms,
+      level: lvl >= 1 && lvl <= 9 ? lvl : 0, // тратит ячейку не ниже этого уровня
+      perLevel: r?.perLevel ? String(r.perLevel) : "",
+      perTerms: per, // кубики за каждый уровень ячейки выше level (кара: +1d8)
+      maxLevel: maxL >= 1 && maxL <= 9 ? maxL : 9, // выше этого уровня кубики не растут
+    };
   });
 
   const critRaw = num(raw.critOn);
@@ -317,6 +330,7 @@ export function parseSheet(input) {
     spellAttack: Number.isNaN(spellAttack) ? null : spellAttack,
     spellMod,
     slots, riders,
+    extraAttack: num(raw.extraAttack) >= 2 ? Math.min(num(raw.extraAttack), 4) : 1, // атак за действие «Атака»
     resist: list(raw.resist), immune: list(raw.immune), vuln: list(raw.vuln),
     critOn: critRaw >= 2 && critRaw <= 20 ? critRaw : 20,
     notes: raw.notes ? String(raw.notes) : "",
@@ -332,6 +346,8 @@ export function parseSheet(input) {
     }
   });
   for (const a of sheet.actions) {
+    if (a.cost && !sheet.actions.some((b) => lower(b.name) === lower(a.cost) && b.uses > 0))
+      errs.push(`«${a.name}»: тратит «${a.cost}», но в листе нет такого умения с использованиями`);
     if (a.kind !== "multi") continue;
     for (const n of a.multi) {
       if (!sheet.actions.some((b) => lower(b.name) === lower(n) && b.kind !== "multi"))
@@ -363,6 +379,7 @@ function parseAction(a, s) {
     pool: uses > 0 && (!!a.pool || !!a.poolHeal),
     poolHeal: uses > 0 && !!a.poolHeal,
     rest: a.rest === "short" ? "short" : "", // "short" — восстанавливается после короткого отдыха
+    cost: a.cost ? String(a.cost).trim() : "", // тратит использование другого умения (Божественный канал)
   };
   if (Array.isArray(a.multi)) {
     act.kind = "multi";
@@ -435,6 +452,7 @@ export function describeAction(act, sheet) {
   if (act.temp) bits.push(`врем. хиты ${act.temp}`);
   if (act.roll) bits.push(`бросок ${act.roll}`);
   if (act.kind === "note") bits.push(act.effect || (act.pool ? "потратить очки" : act.uses ? "отметить" : "объявить"));
+  if (act.cost) bits.push(`тратит: ${act.cost}`);
   if (act.level) bits.push(`${act.level} ур.`);
   if (act.concentration) bits.push("конц.");
   return bits.join(" · ");
@@ -570,9 +588,9 @@ function hpPriv(sheet, state) {
 /**
  * Выполняет действие персонажа.
  * actor/targets: { id, name, sheet, state } (sheet/state у цели могут быть null).
- * Возвращает { entry, states: {id: newState}, ridersUsed }.
+ * Возвращает { entry, states: {id: newState}, hits } — hits: попадания атакой (для добавок, applyRider).
  */
-export function performAction({ actor, targets = [], actionName, mode = 0, riders = [], amount = 1, rng = Math.random }) {
+export function performAction({ actor, targets = [], actionName, mode = 0, amount = 1, rng = Math.random }) {
   const act = actor.sheet.actions.find((a) => a.name === actionName);
   if (!act) throw new Error(`Нет действия «${actionName}»`);
 
@@ -587,8 +605,7 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
   entry.who = [actor.name, ...targets.map((t) => t.name)]; // имена участников — карточка выделяет их в строках
   const run = {
     rng, entry, actor, st,
-    riders: riders.map((i) => actor.sheet.riders[i]).filter(Boolean),
-    ridersUsed: false,
+    hits: [], // попадания атакой — к ним можно добавить кару, скрытую атаку (applyRider)
     amount: 0, // сколько очков запаса потрачено (для pool)
   };
 
@@ -612,6 +629,15 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
       entry.warns.push(act.pool ? `осталось в запасе: ${left - n}/${act.uses}` : `осталось использований: ${left - 1}/${act.uses}`);
     }
   }
+  if (act.cost) {
+    const res = actor.sheet.actions.find((b) => b.name.toLowerCase() === act.cost.toLowerCase());
+    const used = me.uses[res.name] || 0;
+    if (used >= res.uses) entry.warns.push(`⚠ «${res.name}»: использования закончились`);
+    else {
+      me.uses[res.name] = used + 1;
+      entry.warns.push(`${res.name}: осталось ${res.uses - used - 1}/${res.uses}`);
+    }
+  }
   if (act.concentration) {
     if (me.conc && me.conc !== act.name) entry.warns.push(`концентрация на «${me.conc}» прервана`);
     me.conc = act.name;
@@ -627,20 +653,76 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
     execute(run, act, targets, mode);
   }
 
-  if (run.ridersUsed) {
-    for (const r of run.riders) {
-      entry.warns.push(`+ ${r.name}`);
-      if (!r.level || actor.sheet.slots[r.level] == null) continue;
-      if (slotsLeft(actor.sheet, me, r.level) > 0) {
-        me.slots[r.level] = (me.slots[r.level] || 0) + 1;
-        entry.warns.push(`ячейка ${r.level} ур.: осталось ${slotsLeft(actor.sheet, me, r.level)}`);
-      } else entry.warns.push(`⚠ ячейки ${r.level} ур. закончились!`);
-    }
-  }
-
   const out = {};
   for (const [id, s] of states) out[id] = s;
-  return { entry, states: out, ridersUsed: run.ridersUsed };
+  return { entry, states: out, hits: run.hits };
+}
+
+/**
+ * Добавки к попаданию (кара, скрытая атака, метка охотника): что можно добавить сейчас.
+ * У добавки с ячейкой — вариант на каждый уровень, где ячейки ещё есть.
+ */
+export function riderOptions(actor) {
+  const out = [];
+  actor.sheet.riders.forEach((r, i) => {
+    if (!r.level) return out.push({ rider: i, level: 0, label: r.name, dice: diceText(r, 0) });
+    for (let l = r.level; l <= 9; l++) {
+      if (actor.sheet.slots[l] == null || slotsLeft(actor.sheet, actor.state, l) <= 0) continue;
+      out.push({ rider: i, level: l, label: `${r.name} · ${l} ур.`, dice: diceText(r, l) });
+    }
+  });
+  return out;
+}
+
+function riderTermsAt(r, level) {
+  const extra = r.level && level > r.level ? Math.min(level, r.maxLevel) - r.level : 0;
+  const terms = [...r.terms];
+  for (let k = 0; k < extra; k++) terms.push(...r.perTerms);
+  return terms;
+}
+
+function diceText(r, level) {
+  const byKey = new Map();
+  let flat = 0;
+  for (const t of riderTermsAt(r, level)) {
+    if (t.flat != null) flat += t.sign * t.flat;
+    else byKey.set(t.sides, (byKey.get(t.sides) || 0) + t.count);
+  }
+  return [...byKey].map(([sides, n]) => `${n}d${sides}`).join("+") + (flat ? signed(flat) : "");
+}
+
+/**
+ * Добавить добавку к уже случившемуся попаданию: кубики (на крите — вдвое), урон той же цели,
+ * ячейка нужного уровня. hit — из performAction().hits: { targetId, crit, type }.
+ */
+export function applyRider({ actor, target, rider, level = 0, hit, rng = Math.random }) {
+  const r = actor.sheet.riders[rider];
+  if (!r) throw new Error("Нет такой добавки");
+  const lvl = r.level ? Math.max(r.level, level) : 0;
+  const states = new Map();
+  const st = (c) => {
+    if (!c.sheet) return null;
+    if (!states.has(c.id)) states.set(c.id, clone(ensureState(c.sheet, c.state)));
+    return states.get(c.id);
+  };
+  const entry = newEntry(actor, lvl ? `${r.name} (${lvl} ур.)` : r.name, "⚔️");
+  entry.who = [actor.name, target.name];
+  const me = st(actor);
+  if (lvl && actor.sheet.slots[lvl] != null) {
+    if (slotsLeft(actor.sheet, me, lvl) > 0) {
+      me.slots[lvl] = (me.slots[lvl] || 0) + 1;
+      entry.warns.push(`ячейка ${lvl} ур.: осталось ${slotsLeft(actor.sheet, me, lvl)}`);
+    } else entry.warns.push(`⚠ ячейки ${lvl} ур. закончились!`);
+  }
+  // без своего типа урона — тип оружия (важно для сопротивлений)
+  const terms = riderTermsAt(r, lvl).map((t) => (t.type ? t : { ...t, type: hit?.type || "" }));
+  const dmg = rollTerms(terms, { crit: !!hit?.crit, rng });
+  const run = { rng, entry, actor, st, hits: [] };
+  if (target.sheet) hitTarget(run, target, dmg, !!hit?.crit, hit?.crit ? "крит — кубики ×2" : "");
+  else entry.lines.push({ pub: `${target.name}: ${fmtGroups(dmg.groups)} (нет листа — не применён)`, detail: dmg.text, open: true });
+  const out = {};
+  for (const [id, s] of states) out[id] = s;
+  return { entry, states: out };
 }
 
 function execute(run, act, targets, mode) {
@@ -668,13 +750,8 @@ function execute(run, act, targets, mode) {
   entry.lines.push({ pub: act.effect || "использует", open: true });
 }
 
-/** Бонусный урон (Скрытая атака и т.п.) к первому попаданию; без своего типа — тип оружия. */
-function riderTerms(run, act) {
-  if (run.ridersUsed || !run.riders.length) return [];
-  run.ridersUsed = true;
-  const base = act.terms?.find((t) => t.type)?.type || "";
-  return run.riders.flatMap((r) => r.terms.map((t) => (t.type ? t : { ...t, type: base })));
-}
+/** Тип урона атаки — для добавок без своего типа (скрытая атака рапирой — колющий). */
+const weaponType = (act) => act.terms?.find((t) => t.type)?.type || "";
 
 function doAttack(run, act, tgts, mode) {
   const { entry, rng, actor } = run;
@@ -697,12 +774,13 @@ function doAttack(run, act, tgts, mode) {
       let pub = `${who}атака ${rollTxt}`;
       let detail = "";
       if (act.terms) {
-        const dmg = rollTerms([...act.terms, ...riderTerms(run, act)], { crit, rng });
+        const dmg = rollTerms(act.terms, { crit, rng });
         pub += ` · урон ${fmtGroups(dmg.groups)}`;
         detail = dmg.text;
       }
       if (t) pub += " (у цели нет листа — урон не применён)";
       entry.lines.push({ pub, detail, open: true });
+      if (t) run.hits.push({ targetId: t.id, target: t.name, crit, type: weaponType(act) });
       continue;
     }
 
@@ -712,8 +790,9 @@ function doAttack(run, act, tgts, mode) {
       entry.lines.push({ pub: `${t.name}: ${rollTxt} — мимо${fumble ? " (1 на кубе)" : ""}`, priv: ` · КД ${t.sheet.ac}`, open });
       continue;
     }
+    run.hits.push({ targetId: t.id, target: t.name, crit, type: weaponType(act) });
     if (act.terms) {
-      const dmg = rollTerms([...act.terms, ...riderTerms(run, act)], { crit, rng });
+      const dmg = rollTerms(act.terms, { crit, rng });
       hitTarget(run, t, dmg, crit, `${rollTxt} — попал`, ` · КД ${t.sheet.ac}`);
     } else {
       entry.lines.push({ pub: `${t.name}: ${rollTxt} — попал`, priv: ` · КД ${t.sheet.ac}`, open });

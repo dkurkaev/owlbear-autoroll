@@ -132,24 +132,44 @@ test("концентрация: новая сбивает старую, урон
   assert.match(r.entry.lines.map((l) => l.pub).join("\n"), /концентрация на «Удержание» потеряна/);
 });
 
-test("мультиатака и бонус «Кара» один раз с тратой ячейки", () => {
+test("мультиатака: каждое попадание — отдельно, добавки к нему выбираются после", () => {
   const f = mk(FIGHTER, "f");
   const ogre = mk({ name: "Огр", type: "npc", ac: 11, hp: 59, actions: [] }, "o");
-  // две атаки, обе попадают; кара (2d8) только к первой
-  const rng = rigged(20, 10, 8, 4, 8, 8, 8, 8, 20, 10, 8, 4);
-  const r = E.performAction({ actor: f, targets: [ogre], actionName: "Мультиатака", riders: [0], rng });
-  assert.equal(r.states.o.hp.cur, 59 - (7 + 16) - 7);
-  assert.equal(r.ridersUsed, true);
-  assert.equal(r.states.f.slots[1], 1);
+  // две атаки, обе попадают: 1d8+3 = 7 каждая
+  const r = E.performAction({ actor: f, targets: [ogre], actionName: "Мультиатака", rng: rigged(20, 10, 8, 4, 20, 10, 8, 4) });
+  assert.equal(r.states.o.hp.cur, 59 - 7 - 7);
+  assert.equal(r.hits.length, 2);
+  assert.deepEqual(r.hits[0], { targetId: "o", target: "Огр", crit: false, type: "рубящий" });
+  // кара ко второму удару — тратит ячейку, урон той же цели
+  ogre.state = r.states.o;
+  f.state = r.states.f;
+  const s = E.applyRider({ actor: f, target: ogre, rider: 0, level: 1, hit: r.hits[1], rng: rigged(8, 8, 8, 8) });
+  assert.equal(s.states.o.hp.cur, 59 - 14 - 16);
+  assert.equal(s.states.f.slots[1], 1);
+});
+
+test("кара: уровень ячейки добавляет кубики, на крите кубики удваиваются, максимум 5d8", () => {
+  const pal = mk({ name: "Виктор", level: 5, ac: 19, hp: 44, slots: { 1: 4, 2: 2 },
+    riders: [{ name: "Божественная кара", damage: "2d8 излучение", level: 1, perLevel: "1d8", maxLevel: 4 }], actions: [] }, "p");
+  const t = mk({ name: "Гоблин", type: "npc", ac: 10, hp: 100, actions: [] }, "g");
+  assert.deepEqual(E.riderOptions(pal).map((o) => [o.level, o.dice]), [[1, "2d8"], [2, "3d8"]]);
+  let r = E.applyRider({ actor: pal, target: t, rider: 0, level: 2, hit: { crit: false, type: "рубящий" }, rng: rigged(8, 1, 8, 1, 8, 1) });
+  assert.equal(r.states.g.hp.cur, 97);
+  assert.equal(r.states.p.slots[2], 1);
+  r = E.applyRider({ actor: pal, target: t, rider: 0, level: 1, hit: { crit: true, type: "рубящий" }, rng: rigged(8, 1, 8, 1, 8, 1, 8, 1) });
+  assert.equal(r.states.g.hp.cur, 96); // 4d8 на крите
+  assert.match(r.entry.lines[0].pub, /крит — кубики ×2/);
 });
 
 test("скрытая атака без типа получает тип оружия (важно для сопротивлений)", () => {
   const rogue = mk({ name: "Тень", level: 5, ac: 15, hp: 38, dex: 18, riders: [{ name: "Скрытая атака", damage: "3d6" }],
     actions: [{ name: "Рапира", attack: "dex", damage: "1d8+4 колющий" }] }, "r");
   const golem = mk({ name: "Голем", type: "npc", ac: 10, hp: 100, resist: ["колющий"], actions: [] }, "x");
-  const r = E.performAction({ actor: rogue, targets: [golem], actionName: "Рапира", riders: [0], rng: rigged(20, 15, 8, 4, 6, 6, 6, 6, 6, 6) });
-  assert.equal(r.states.x.hp.cur, 100 - Math.floor((8 + 18) / 2)); // всё колющее → сопротивление ко всему
-  assert.match(r.entry.lines[0].pub, /13 урона \(колющий\) \[сопротивление\]/);
+  const r = E.performAction({ actor: rogue, targets: [golem], actionName: "Рапира", rng: rigged(20, 15, 8, 4) });
+  golem.state = r.states.x;
+  const s = E.applyRider({ actor: rogue, target: golem, rider: 0, hit: r.hits[0], rng: rigged(6, 6, 6, 6, 6, 6) });
+  assert.equal(s.states.x.hp.cur, 100 - Math.floor(8 / 2) - Math.floor(18 / 2)); // и удар, и добавка — колющие
+  assert.match(s.entry.lines[0].pub, /9 урона \(колющий\) \[сопротивление\]/);
 });
 
 test("лечение себя, использования, ячейки заканчиваются", () => {

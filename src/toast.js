@@ -2,8 +2,8 @@
 // Открывает его фоновый скрипт при первом броске; дальше окно само слушает журнал, держит до трёх карточек,
 // каждую 12 секунд (наведение мыши — пауза, × — закрыть) и закрывается, когда карточек не осталось.
 import OBR from "../vendor/obr-sdk.js";
-import { renderEntry } from "./results.js?v=1.5.1";
-import * as S from "./shared.js?v=1.5.1";
+import { renderEntry } from "./results.js?v=1.6.0";
+import * as S from "./shared.js?v=1.6.0";
 
 const LIFE = 12000;
 const MAX = 3;
