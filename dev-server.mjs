@@ -7,10 +7,14 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const PORT = Number(process.env.PORT) || 5173;
+// Пути в manifest.json начинаются с префикса репозитория на GitHub Pages — локально его срезаем.
+const PREFIX = "/owlbear-autoroll";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml" };
 
 createServer(async (req, res) => {
-  const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^(\.\.[/\\])+/, "");
+  let pathname = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  if (pathname === PREFIX || pathname.startsWith(`${PREFIX}/`)) pathname = pathname.slice(PREFIX.length) || "/";
+  const path = normalize(pathname).replace(/^(\.\.[/\\])+/, "");
   const file = join(ROOT, path.endsWith("/") ? path + "index.html" : path);
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Private-Network", "true");

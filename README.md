@@ -543,6 +543,12 @@ npm install                # один раз, для документации
 npm run docs               # переснять скриншоты (docs/screenshots) и собрать README.pdf
 ```
 
+**Пути в манифесте.** Owlbear приклеивает путь из манифеста прямо к домену
+(`https://dkurkaev.github.io` + путь), поэтому все пути пишутся от корня сайта с префиксом
+репозитория: `/owlbear-autoroll/index.html`. Относительный `index.html` превратится в
+`dkurkaev.github.ioindex.html`. Если переименуете репозиторий, поменяйте префикс в `manifest.json`
+и в `dev-server.mjs`. Тест `tests/manifest.test.mjs` проверяет пути и лимиты полей.
+
 **Предпросмотр без Owlbear:** `http://localhost:5173/tests/preview.html?role=gm` и
 `?role=player` — заглушка SDK и упрощённая карта (клик — выделить, Shift — добавить,
 правый клик — меню). Две вкладки, мастер и игрок, видят броски друг друга.
