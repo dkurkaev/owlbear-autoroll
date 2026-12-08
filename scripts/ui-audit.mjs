@@ -140,6 +140,20 @@ const SAMPLE = [
   { id: "s3", actor: "Лютнист", who: ["Лютнист", "Тень"], title: "Лечение ран", icon: "💚", lines: [{ pub: "Тень: +8 ХП — приходит в себя", detail: "1d8[5]+3", open: true }], warns: ["ячейка 1 ур.: осталось 2"] },
 ];
 
+const bindCard = async (page, name) => {
+  await page.$$eval("#app .card:not(.add)", (cards, n) => cards.find((c) => c.querySelector(".nm")?.textContent.includes(n)).querySelector("button.primary").click(), name);
+  await wait(400);
+};
+const cardButton = async (page, name, label) => {
+  await page.$$eval(
+    "#app .card:not(.add)",
+    (cards, [n, l]) => [...cards.find((c) => c.querySelector(".nm")?.textContent.includes(n)).querySelectorAll("button")].find((b) => b.textContent.includes(l)).click(),
+    [name, label],
+  );
+  await wait(400);
+};
+const whoText = (frame) => frame.$eval(".who", (e) => (e.tagName === "SELECT" ? e.options[e.selectedIndex]?.textContent || "" : e.textContent));
+
 // ───────── сценарий ─────────
 try {
   const gm = await open("gm");
@@ -153,8 +167,12 @@ try {
   await (await pl.$("#app input[type=file]")).uploadFile(FIXTURE);
   await wait(500);
   await panel(pl, "p02-player-picker");
+  // у игрока два листа (например, персонаж и фамильяр)
   await click(pl, ".picks button", "Лютнист");
-  await panel(pl, "p03-player-card-offmap");
+  await click(pl, ".picks button", "Тень");
+  await panel(pl, "p02b-player-picker-picked");
+  await click(pl, ".picker button", "готово");
+  await panel(pl, "p03-player-cards-offmap");
   let f = await menuOn(pl, "gob1");
   await menu(pl, f, "m01-player-menu-not-on-map");
 
@@ -165,7 +183,9 @@ try {
   await panel(gm, "g01-gm-pcs-nothing-selected");
   await select(gm, ["hero"]);
   await panel(gm, "g02-gm-pcs-token-selected");
-  await click(gm, "#app .card button", "На выделенный");
+  await bindCard(gm, "Лютнист");
+  await select(gm, ["ally"]);
+  await bindCard(gm, "Тень");
   await panel(gm, "g03-gm-pcs-bound");
   // после перезагрузки персонаж игрока не должен появиться второй раз в «Своих листах»
   await gm.reload();
@@ -179,25 +199,20 @@ try {
   await click(gm, "#app button", "Дракон");
   await select(gm, ["gob1", "gob2"]);
   await panel(gm, "g05-gm-monsters-list");
-  const bindCard = (page, name) =>
-    page.$$eval("#app .card:not(.add)", (cards, n) => cards.find((c) => c.querySelector(".nm")?.textContent.includes(n)).querySelector("button.primary").click(), name);
   await bindCard(gm, "Гоблин");
-  await wait(400);
   await select(gm, ["boss"]);
   await bindCard(gm, "дракон");
-  await wait(400);
+  await wait(700); // «последний выбранный монстр» засчитывается через 0,9 с
   await select(gm, []);
   await click(gm, "#app button", "🎲 Бросить за монстров");
   await panel(gm, "g06-gm-monsters-bound");
   await click(gm, ".tab", "Журнал");
   await panel(gm, "g07-gm-log");
+  // мастер последним выделял дракона — он и атакует, без выбора в списке
   f = await menuOn(gm, "hero");
-  await menu(gm, f, "m02-gm-menu-no-attacker");
-  const dragon = await f.$$eval(".who option", (os) => os.find((o) => o.textContent.includes("дракон"))?.value);
-  if (dragon) {
-    await f.select(".who", dragon);
-    await menu(gm, f, "m03-gm-menu-dragon");
-  } else issues.push("m03: дракона нет в списке «кто атакует»");
+  const gmWho = await whoText(f);
+  if (!gmWho.includes("дракон")) issues.push(`m03: мастер выделял дракона, а атакует «${gmWho.trim()}»`);
+  await menu(gm, f, "m03-gm-menu-dragon");
 
   // Игрок: персонаж на карте, заклинания, JSON, окно атаки, журнал
   await pl.bringToFront();
@@ -231,6 +246,35 @@ try {
   await click(f, "button.act", "Благословение");
   await menu(pl, f, "m06-player-menu-concentration");
   await click(f, ".tab", "Оружие");
+
+  // Несколько листов: атакует последний выделенный на карте свой токен
+  await pl.evaluate(() => window.__OBR_MOCK__.popover.close("dnd-autoroll/toast"));
+  await pl.click(".tok[data-id=ally]");
+  await wait(1300);
+  f = await menuOn(pl, "gob1");
+  const w1 = await whoText(f);
+  if (!w1.includes("Тень")) issues.push(`m07: игрок выделил Тень, а атакует «${w1.trim()}»`);
+  await menu(pl, f, "m07-player-menu-last-selected");
+  // правый клик по своему другому листу — это цель, атакующий не меняется
+  f = await menuOn(pl, "hero");
+  const w2 = await whoText(f);
+  const t2 = await f.$eval(".tgt", (e) => e.textContent);
+  if (!w2.includes("Тень") || !t2.includes("Лютнист")) issues.push(`m08: атакует «${w2.trim()}», цель «${t2.trim()}» (ожидалось Тень → Лютнист)`);
+  await menu(pl, f, "m08-player-menu-own-target");
+  await wait(1200);
+  f = await menuOn(pl, "gob1");
+  if (!(await whoText(f)).includes("Тень")) issues.push("m08: правый клик по своему токену сменил атакующего");
+
+  // Один лист на карте — списка «кто атакует» нет
+  await gm.bringToFront();
+  await click(gm, ".tab", "Персонажи");
+  await cardButton(gm, "Тень", "снять с карты");
+  await pl.bringToFront();
+  await wait(600);
+  f = await menuOn(pl, "gob1");
+  if (!(await f.$("#menu .who-one"))) issues.push("m09: при одном листе на карте показан список «кто атакует»");
+  await menu(pl, f, "m09-player-menu-one-sheet");
+
   await click(pl, ".tab", "Журнал");
   await panel(pl, "p08-player-log");
 } catch (e) {

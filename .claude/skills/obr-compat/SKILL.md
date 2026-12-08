@@ -23,6 +23,8 @@ description: Обязательная совместимость «Автобр�
 | **AoE Shapes** (David Severwright, [github](https://github.com/davidsev/owlbear-aoe2)) | комната `uk.co.davidsev.owlbear-aoe2`; на своих фигурах **голый** ключ `createdBy` | PATH «AoE Area» на DRAWING (многоугольники клеток, координаты от `item.position`) | нет; «Delete All Shapes» удаляет всё с этим `createdBy` |
 
 Ни одно из них не читает и не пишет `dnd-autoroll/*` и данные игрока (`OBR.player.setMetadata`).
+Наши данные игрока: `dnd-autoroll/characters` — массив листов игрока (мастер видит их в панели);
+старый ключ `dnd-autoroll/character` (один лист) только читаем и при записи очищаем.
 
 ## Правила (нарушать нельзя)
 

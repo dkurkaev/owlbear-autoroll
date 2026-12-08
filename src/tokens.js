@@ -16,8 +16,15 @@ export const K = {
 export const SB = "com.owlbear-rodeo-bubbles-extension/metadata";
 /** Initiative Tracker (Owlbear Rodeo): { count: string, active: boolean }. */
 export const INIT = "rodeo.owlbear.initiative-tracker/metadata";
-/** Персонаж игрока в его метаданных Owlbear — так мастер видит, кого ставить на карту. */
+/** Листы игрока в его метаданных Owlbear (массив) — так мастер видит, кого ставить на карту. */
+export const PLAYER_CHARS = `${ID}/characters`;
+/** Старый ключ (один персонаж) — читаем для совместимости, больше не пишем. */
 export const PLAYER_CHAR = `${ID}/character`;
+/** Листы игрока из его метаданных (новый формат — массив, старый — один лист). */
+export function playerSheets(md) {
+  const list = Array.isArray(md?.[PLAYER_CHARS]) ? md[PLAYER_CHARS] : md?.[PLAYER_CHAR] ? [md[PLAYER_CHAR]] : [];
+  return list.filter((raw) => raw && typeof raw === "object" && raw.name);
+}
 
 /** Счёт инициативы для Initiative Tracker: формат { count: строка, active }; ход (active) не сбиваем. */
 export function initPatch(md, count) {
@@ -91,6 +98,57 @@ export function statusWord(state) {
   if (cur >= max) return "цел";
   if (cur > max / 2) return "ранен";
   return "тяжело ранен";
+}
+
+// ───────── кто атакует и кого ─────────
+
+/**
+ * Окно атаки по правому клику: кто атакует и по кому.
+ *  • токен, по которому кликнули (он в выделении), — цель;
+ *  • атакует запомненный (active): у игрока — последний выделенный им свой токен, а если свой лист
+ *    на карте один — он; у мастера — последний выделенный им монстр;
+ *  • клик правой по самому атакующему — без цели (лечение себя и т.п.);
+ *  • выделили своего, потом Shift+клик по целям — атакует первый выделенный;
+ *  • forced — после ⇄ (атакующий и цель поменялись местами), пока выделение не изменилось.
+ * cs: Map id → участник с листом; items: Map id → предмет; me: { id, gm }.
+ * Возвращает { actor, targets, actors } — actors: кем можно атаковать (для выпадающего списка).
+ */
+export function resolveAttack({ sel, cs, items, me, active, forced = null }) {
+  const mine = (c) => !!c?.sheet && (me.gm || c.owner === me.id);
+  const actors = [...cs.values()]
+    .filter(mine)
+    .sort((a, b) => (a.sheet.type === b.sheet.type ? a.name.localeCompare(b.name, "ru") : a.sheet.type === "pc" ? -1 : 1));
+  const own = actors.filter((c) => c.owner === me.id);
+  let act = cs.get(active);
+  if (!mine(act)) act = me.gm ? null : own.length === 1 ? own[0] : own[0] || null;
+
+  const ids = sel.filter((id) => items.has(id));
+  let actor = act;
+  let targetIds = ids;
+  const first = cs.get(ids[0]);
+  if (forced && forced.sel.join() === ids.join() && cs.get(forced.actor)) {
+    actor = cs.get(forced.actor);
+    targetIds = forced.targets;
+  } else if (act && ids.includes(act.id)) {
+    targetIds = ids.filter((id) => id !== act.id);
+  } else if (ids.length >= 2 && mine(first) && (!me.gm || first.sheet.type === "npc")) {
+    actor = first;
+    targetIds = ids.slice(1);
+  }
+  const targets = targetIds
+    .filter((id) => id !== actor?.id)
+    .map((id) => cs.get(id) || (items.get(id) ? bareTarget(items.get(id)) : null))
+    .filter(Boolean);
+  return { actor, targets, actors, mine };
+}
+
+/** Свой токен в выделении (первый) — его запоминаем как «последнего выбранного на карте». */
+export function ownInSelection(sel, cs, meId) {
+  for (const id of sel) {
+    const c = cs.get(id);
+    if (c?.sheet && c.owner === meId) return c.id;
+  }
+  return null;
 }
 
 // ───────── патчи метаданных ─────────

@@ -43,6 +43,7 @@ const ui = {
   monster: { name: "Гоблин", ac: 15, hp: 7, attack: 4, damage: "1d6+2 рубящий" },
   party: [], // игроки в комнате (мастеру — чтобы ставить их персонажей на карту)
   save: { ability: "dex", dc: 13 }, // групповой спасбросок монстров
+  quick: { name: "Фамильяр", ac: 13, hp: 1, attack: 3, damage: "1d4 колющий" }, // быстрый лист игрока
 };
 const isGM = () => ui.me.role === "GM";
 
@@ -100,31 +101,30 @@ function adoptFromMap() {
   for (const c of ui.combatants.values()) {
     const raw = c.item.metadata[S.K.sheet];
     if (!raw?.name || lib[raw.name] || c.owner !== ui.me.id) continue;
-    if (!isGM() && (c.sheet?.type === "npc" || myCharacter())) continue;
+    if (!isGM() && c.sheet?.type === "npc") continue;
     lib[raw.name] = raw;
     saveLibrary(lib);
     added++;
   }
 }
 
-/** Игрок: показать своего персонажа мастеру (метаданные игрока в Owlbear). */
+/** Игрок: показать свои листы мастеру (метаданные игрока в Owlbear). */
 function publishMine() {
   if (isGM()) return;
-  OBR.player.setMetadata({ [S.PLAYER_CHAR]: myCharacter()?.raw || undefined }).catch(() => {});
+  OBR.player.setMetadata({ [S.PLAYER_CHARS]: myCharacters().map((c) => c.raw), [S.PLAYER_CHAR]: undefined }).catch(() => {});
 }
 
-/** Персонаж игрока — один на браузер. */
-function myCharacter() {
+/** Листы игрока: персонаж, фамильяр, призванные существа, облик зверя… */
+function myCharacters() {
   const lib = library();
-  const name = Object.keys(lib).find((n) => typeOf(lib[n]) === "pc");
-  return name ? { name, raw: lib[name] } : null;
+  return Object.keys(lib)
+    .filter((n) => typeOf(lib[n]) === "pc")
+    .map((name) => ({ name, raw: lib[name] }));
 }
 
-/** Игрок выбрал персонажа: он заменяет прежнего (заклинания, добавленные вручную, переносим). */
-function setMine(raw) {
-  const prev = library()[raw.name];
-  saveLibrary({});
-  putSheet(withOldSpells(raw, prev));
+/** Игрок добавил или обновил лист (заклинания, добавленные вручную, переносим). */
+function addMine(raw) {
+  putSheet(withOldSpells(raw, library()[raw.name]));
 }
 
 /** Заклинания, добавленные из справочника, не теряются при повторной загрузке из LSS. */
@@ -143,12 +143,12 @@ async function bind(raw, owner = ui.me.id) {
   const ids = selectedTokens();
   if (!ids.length) return flash("Выделите на карте токен.", false);
   const forPlayer = owner !== ui.me.id;
-  if (forPlayer && ids.length > 1) return flash("Персонажа игрока ставьте на один токен.", false);
   const patches = {};
-  // У персонажа игрока токен один: с прежнего снимаем.
-  if (forPlayer)
+  // Лист игрока на один токен — это перенос: с прежнего токена этот же лист снимаем.
+  // На несколько токенов сразу — призванные существа («Скелет 1», «Скелет 2»…), ничего не снимаем.
+  if (forPlayer && ids.length === 1)
     for (const c of ui.combatants.values())
-      if (c.owner === owner && c.sheet?.type === "pc" && c.id !== ids[0]) patches[c.id] = S.unbindPatch();
+      if (c.owner === owner && c.sheet?.name === sheet.name && c.id !== ids[0]) patches[c.id] = S.unbindPatch();
   ids.forEach((id, i) => {
     const prev = ui.combatants.get(id);
     const keep = prev?.sheet?.name === sheet.name ? prev.state : null;
@@ -200,6 +200,7 @@ function removeFromLibrary(name) {
   delete lib[name];
   saveLibrary(lib);
   ui.confirmDel = null;
+  publishMine();
 }
 
 // ───────────────────────── загрузка файлов ─────────────────────────
@@ -216,15 +217,15 @@ async function loadFile(file, expect) {
     ui.tab = "pcs";
     if (ui.lss.length === 1) addLss(ui.lss[0]);
   } else if (!isGM()) {
-    const raw = Array.isArray(json) ? json[0] : json;
-    const { sheet, error } = parsed(raw);
     ui.lss = null;
-    if (!sheet) flash(error, false);
-    else if (sheet.type === "npc") flash("Это лист монстра — монстров добавляет мастер.", false);
-    else {
-      setMine(raw);
-      flash(`Ваш персонаж: «${sheet.name}». На карту его поставит мастер.`);
+    let n = 0;
+    for (const raw of Array.isArray(json) ? json : [json]) {
+      const { sheet, error } = parsed(raw);
+      if (!sheet) flash(`${raw?.name || "Лист"}: ${error}`, false);
+      else if (sheet.type === "npc") flash(`«${sheet.name}» — лист монстра; монстров добавляет мастер.`, false);
+      else (addMine(raw), n++);
     }
+    if (n) flash(`Добавлено листов: ${n}. На карту их ставит мастер.`);
   } else {
     const list = Array.isArray(json) ? json : [json];
     let n = 0;
@@ -249,9 +250,8 @@ function addLss(c) {
     putSheet(withOldSpells(sheet, library()[sheet.name]));
     flash([`«${sheet.name}» добавлен.`, ...warnings].join(" "), !warnings.length);
   } else {
-    setMine(sheet);
-    ui.lss = null;
-    flash([`Ваш персонаж: «${sheet.name}». На карту его поставит мастер.`, ...warnings].join(" "), !warnings.length);
+    addMine(sheet);
+    flash([`«${sheet.name}» добавлен в ваши листы. На карту его поставит мастер.`, ...warnings].join(" "), !warnings.length);
   }
 }
 
@@ -313,7 +313,7 @@ function render() {
         ["log", "Журнал"],
       ]
     : [
-        ["pcs", "Мой персонаж"],
+        ["pcs", "Мои листы"],
         ["log", "Журнал"],
       ];
   if (!tabs.some(([id]) => id === ui.tab)) ui.tab = "pcs";
@@ -375,18 +375,17 @@ function card({ name, raw, mode, owner = null, player = "" }) {
   const btn = (label, onclick, cls = "", extra = {}) => h("button", { class: `mini ${cls}`, onclick, ...extra }, label);
   const buttons = [];
   if (mode !== "mine") {
-    const one = mode === "player";
     buttons.push(
-      btn(one || n <= 1 ? "На выделенный" : `На выделенные (${n})`, async () => (await bind(raw, owner || ui.me.id), render()), "primary", {
-        disabled: !sheet || !n || (one && n > 1),
-        title: !n ? "сначала выделите токен на карте" : one && n > 1 ? "персонажа игрока — на один токен" : "",
+      btn(n <= 1 ? "На выделенный" : `На выделенные (${n})`, async () => (await bind(raw, owner || ui.me.id), render()), "primary", {
+        disabled: !sheet || !n,
+        title: !n ? "сначала выделите токен на карте" : "",
       }),
     );
   }
   if (mode !== "player" && sheet?.type === "pc") buttons.push(btn("Заклинания", () => ((ui.view = { kind: "spells", name, q: "" }), render())));
   if (mode !== "player") buttons.push(btn("JSON", () => ((ui.view = { kind: "edit", name, text: JSON.stringify(raw, null, 2) }), render())));
   if (mode !== "mine" && onMap.length) buttons.push(btn("снять с карты", async () => (await unbind(name, owner), render())));
-  if (mode === "lib") buttons.push(btn(del ? "точно удалить?" : "🗑", () => (del ? removeFromLibrary(name) : (ui.confirmDel = name), render()), del ? "danger" : "", { title: "удалить из списка" }));
+  if (mode !== "player") buttons.push(btn(del ? "точно удалить?" : "🗑", () => (del ? removeFromLibrary(name) : (ui.confirmDel = name), render()), del ? "danger" : "", { title: "удалить из списка" }));
 
   return h(
     "div",
@@ -429,77 +428,109 @@ function fileButton(label, expect) {
   return h("label", { class: "filebtn" }, label, h("input", { type: "file", accept: ".json,application/json", onchange: (e) => e.target.files[0] && loadFile(e.target.files[0], expect) }));
 }
 
-/** Мастер: персонажи игроков (из комнаты и уже стоящие на карте) и свои листы. */
+/** Выбор персонажей из файла LSS (в экспорте их может быть много). */
+function lssPicker(title) {
+  if (!ui.lss) return null;
+  const have = new Set(Object.keys(library()));
+  return h(
+    "div",
+    { class: "picker" },
+    h("div", { class: "row" }, h("b", { class: "grow" }, title), h("button", { class: "mini", onclick: () => ((ui.lss = null), render()) }, "готово")),
+    h(
+      "div",
+      { class: "picks" },
+      ui.lss.map((c) =>
+        h("button", { class: `mini ${have.has(c.name) ? "picked" : ""}`, onclick: () => (addLss(c), render()) }, have.has(c.name) ? "✓ " : "", c.name, h("small", {}, ` ${c.cls} ${c.level ?? ""}`)),
+      ),
+    ),
+  );
+}
+
+/** Мастер: листы игроков (по игрокам — персонаж, фамильяр, призванные существа) и свои листы. */
 function viewPcs() {
-  const players = ui.party.filter((p) => p.role !== "GM");
-  const seen = new Set();
-  const playerCards = [];
-  for (const p of players) {
-    const raw = p.metadata?.[S.PLAYER_CHAR];
-    if (raw?.name) {
-      seen.add(`${p.id}/${raw.name}`);
-      playerCards.push(card({ name: raw.name, raw, mode: "player", owner: p.id, player: p.name }));
-    } else playerCards.push(h("div", { class: "card muted" }, h("span", { class: "nm" }, p.name), h("div", { class: "meta" }, "персонаж ещё не загружен")));
+  const groups = new Map(); // id игрока → { name, sheets: Map имя → лист }
+  const group = (id, name) => groups.get(id) || groups.set(id, { name, sheets: new Map() }).get(id);
+  for (const p of ui.party.filter((x) => x.role !== "GM")) {
+    const g = group(p.id, p.name);
+    for (const raw of S.playerSheets(p.metadata)) g.sheets.set(raw.name, raw);
   }
-  // Персонажи на карте, чьих игроков сейчас нет в комнате.
+  // Листы на карте, чьих игроков сейчас нет в комнате.
   for (const c of ui.combatants.values()) {
-    if (c.sheet?.type !== "pc" || !c.owner || c.owner === ui.me.id || seen.has(`${c.owner}/${c.sheet.name}`)) continue;
-    seen.add(`${c.owner}/${c.sheet.name}`);
-    playerCards.push(card({ name: c.sheet.name, raw: c.item.metadata[S.K.sheet], mode: "player", owner: c.owner, player: "не в комнате" }));
+    if (c.sheet?.type !== "pc" || !c.owner || c.owner === ui.me.id) continue;
+    const g = group(c.owner, "игрок не в комнате");
+    if (!g.sheets.has(c.sheet.name)) g.sheets.set(c.sheet.name, c.item.metadata[S.K.sheet]);
   }
-  // Копии персонажей игроков в библиотеке мастера (их подбирали прошлые версии) — не показываем второй раз.
-  const own = listOf("pc", new Set([...seen].map((k) => k.slice(k.indexOf("/") + 1))));
-  const lss = ui.lss
-    ? h(
-        "div",
-        { class: "picker" },
-        h("div", { class: "row" }, h("b", { class: "grow" }, `В файле персонажей: ${ui.lss.length}`), h("button", { class: "mini", onclick: () => ((ui.lss = null), render()) }, "скрыть")),
-        h("div", { class: "picks" }, ui.lss.map((c) => h("button", { class: "mini", onclick: () => (addLss(c), render()) }, c.name, h("small", {}, ` ${c.cls} ${c.level ?? ""}`)))),
-      )
-    : null;
+  const playerNames = new Set([...groups.values()].flatMap((g) => [...g.sheets.keys()]));
+  const blocks = [...groups].map(([id, g]) =>
+    h(
+      "div",
+      { class: "player-group" },
+      h("div", { class: "player-name" }, `🎲 ${g.name}`),
+      g.sheets.size
+        ? [...g.sheets].map(([name, raw]) => card({ name, raw, mode: "player", owner: id }))
+        : h("p", { class: "hint" }, "листы ещё не загружены"),
+    ),
+  );
+  // Копии листов игроков в библиотеке мастера (их подбирали прошлые версии) — не показываем второй раз.
+  const own = listOf("pc", playerNames);
   return h(
     "div",
     {},
     selHint(),
-    h("h3", {}, "Персонажи игроков"),
-    playerCards.length ? playerCards : h("p", { class: "hint" }, "Игроков в комнате нет. Когда игрок загрузит персонажа у себя в «Мой персонаж», он появится здесь."),
+    h("h3", {}, "Листы игроков"),
+    blocks.length ? blocks : h("p", { class: "hint" }, "Игроков в комнате нет. Листы, которые игрок загрузит у себя в «Мои листы», появятся здесь."),
     h("h3", {}, "Свои листы (союзники, заготовки)"),
     h("div", { class: "toolbar" }, fileButton("📂 Загрузить из Long Story Short", "pcs")),
-    lss,
+    lssPicker(`В файле персонажей: ${ui.lss?.length || 0}`),
     own,
   );
 }
 
-/** Игрок: один свой персонаж. На карту его ставит мастер. */
+/** Игрок: его листы — персонаж, фамильяр, призванные существа, облик зверя. На карту их ставит мастер. */
 function viewMine() {
-  const mineNow = myCharacter();
-  const picker = ui.lss
-    ? h(
-        "div",
-        { class: "picker" },
-        h("div", { class: "row" }, h("b", { class: "grow" }, "Кто ваш персонаж?"), mineNow ? h("button", { class: "mini", onclick: () => ((ui.lss = null), render()) }, "отмена") : null),
-        h("div", { class: "picks" }, ui.lss.map((c) => h("button", { class: "mini", onclick: () => (addLss(c), render()) }, c.name, h("small", {}, ` ${c.cls} ${c.level ?? ""}`)))),
-      )
-    : null;
-  if (!mineNow)
-    return h(
-      "div",
-      {},
-      picker ||
-        h(
-          "div",
-          { class: "empty" },
-          h("p", {}, "Загрузите своего персонажа: в Long Story Short экспортируйте его в JSON."),
-          fileButton("📂 Загрузить из Long Story Short", "pcs"),
-        ),
+  const list = myCharacters();
+  const q = ui.quick;
+  const field = (label, key, type = "text", cls = "") =>
+    h(
+      "label",
+      { class: `field ${cls}` },
+      h("span", {}, label),
+      h("input", { type, value: String(q[key]), oninput: (e) => (q[key] = type === "number" ? parseInt(e.target.value, 10) || 0 : e.target.value) }),
     );
-  return h(
+  const add = h(
     "div",
-    {},
-    picker,
-    card({ name: mineNow.name, raw: mineNow.raw, mode: "mine", owner: ui.me.id }),
-    picker ? null : h("div", { class: "toolbar" }, fileButton("📂 Другой персонаж / обновить из LSS", "pcs")),
+    { class: "card add" },
+    h("div", { class: "tool-head" }, h("b", {}, list.length ? "Добавить лист" : "Загрузите своего персонажа")),
+    h("p", { class: "hint" }, list.length ? "Фамильяр, призванное существо, облик зверя — отдельными листами." : "В Long Story Short экспортируйте персонажа в JSON."),
+    h("div", { class: "add-row" }, fileButton("📂 Из Long Story Short", "pcs"), list.length ? fileButton("📂 JSON", "pcs") : null),
+    lssPicker("Какие листы взять? Можно несколько."),
+    list.length
+      ? h(
+          "details",
+          { class: "quick" },
+          h("summary", {}, "Быстрый лист: имя, КД, хиты, одна атака"),
+          h("div", { class: "form" }, field("Имя", "name", "text", "wide"), field("КД", "ac", "number"), field("Хиты", "hp", "number"), field("Атака +", "attack", "number"), field("Урон", "damage", "text", "wide")),
+          h(
+            "button",
+            {
+              class: "mini primary",
+              onclick: () => {
+                const name = String(q.name || "").trim();
+                if (!name) flash("Укажите имя.", false);
+                else if (library()[name]) flash(`«${name}» уже есть — дайте другое имя.`, false);
+                else {
+                  addMine({ name, type: "pc", ac: q.ac, hp: q.hp, actions: [{ name: "Атака", attack: q.attack, damage: q.damage }] });
+                  flash(`«${name}» добавлен. На карту его поставит мастер.`);
+                }
+                render();
+              },
+            },
+            "Добавить лист",
+          ),
+        )
+      : null,
   );
+  return h("div", {}, list.map((c) => card({ name: c.name, raw: c.raw, mode: "mine", owner: ui.me.id })), add);
 }
 
 function viewMonsters() {

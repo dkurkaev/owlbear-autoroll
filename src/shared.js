@@ -28,6 +28,7 @@ export function menuConfig(height) {
   };
 }
 export const MENU_H_KEY = "qf-menu-height";
+export const menuOpenKey = () => `qf-menu-open-${OBR.player.id}`; // когда последний раз открылось окно атаки
 
 // ───────── окно результатов бросков поверх карты (toast.html) ─────────
 export const TOAST_ID = `${ID}/toast`;

@@ -41,40 +41,13 @@ async function load() {
 const isGM = () => st.me.role === "GM";
 
 function resolve() {
-  const gm = isGM();
-  const byId = new Map(st.items.map((i) => [i.id, i]));
+  const items = new Map(st.items.map((i) => [i.id, i]));
   const cs = new Map();
   for (const it of st.items) {
     const c = S.toCombatant(it);
     if (c?.sheet) cs.set(it.id, c);
   }
-  const mine = (c) => !!c?.sheet && (gm || c.owner === st.me.id);
-  const actors = [...cs.values()]
-    .filter(mine)
-    .sort((a, b) => (a.sheet.type === b.sheet.type ? a.name.localeCompare(b.name, "ru") : a.sheet.type === "pc" ? -1 : 1));
-
-  let active = cs.get(S.store.get(S.actorKey(), null));
-  if (!mine(active)) active = gm ? null : actors[0] || null;
-
-  const sel = st.sel.filter((id) => byId.has(id));
-  let actor = active;
-  let targetIds = sel;
-  const first = cs.get(sel[0]);
-  if (st.forced && st.forced.sel.join() === sel.join() && cs.get(st.forced.actor)) {
-    actor = cs.get(st.forced.actor);
-    targetIds = st.forced.targets;
-  } else if (active && sel.includes(active.id)) {
-    targetIds = sel.filter((id) => id !== active.id);
-  } else if (sel.length >= 2 && mine(first) && (!gm || first.sheet.type === "npc")) {
-    // Выделили своего, потом Shift+клик по целям — ходит первый выделенный.
-    actor = first;
-    targetIds = sel.slice(1);
-  }
-  const targets = targetIds
-    .filter((id) => id !== actor?.id)
-    .map((id) => cs.get(id) || (byId.get(id) ? S.bareTarget(byId.get(id)) : null))
-    .filter(Boolean);
-  return { actor, targets, actors, mine };
+  return S.resolveAttack({ sel: st.sel, cs, items, me: { id: st.me.id, gm: isGM() }, active: S.store.get(S.actorKey(), null), forced: st.forced });
 }
 
 function setActive(id) {
@@ -173,12 +146,17 @@ function render() {
   const { actor, targets, actors, mine } = resolve();
   const gm = isGM();
 
-  const who = h(
-    "select",
-    { class: "who", onchange: (e) => (setActive(e.target.value), render()) },
-    h("option", { value: "" }, gm ? "— кто атакует —" : "— персонаж —"),
-    actors.map((c) => h("option", { value: c.id, selected: c.id === actor?.id }, `${c.sheet.type === "npc" ? "👹" : "🧝"} ${c.name}`)),
-  );
+  const icon = (c) => (c.sheet.type === "npc" ? "👹" : "🧝");
+  // Список «кто атакует» — только когда есть из кого выбирать; у игрока с одним листом — просто имя.
+  const who =
+    !gm && actors.length <= 1
+      ? h("span", { class: "who who-one" }, actor ? `${icon(actor)} ${actor.name}` : "— нет персонажа —")
+      : h(
+          "select",
+          { class: "who", onchange: (e) => (setActive(e.target.value), render()) },
+          h("option", { value: "" }, gm ? "— кто атакует —" : "— персонаж —"),
+          actors.map((c) => h("option", { value: c.id, selected: c.id === actor?.id }, `${icon(c)} ${c.name}`)),
+        );
   // ⇄: цель становится атакующим (если вы ею управляете), атакующий — целью.
   const swapTo = targets.length === 1 && mine(targets[0]) ? targets[0] : null;
   const swap = h(
@@ -256,7 +234,12 @@ function fitHeight() {
 }
 
 OBR.onReady(async () => {
+  // Окно открылось по правому клику, а правый клик выделяет токен: фоновый скрипт не примет это
+  // выделение за выбор «кем ходить» (см. trackSelection в background.js).
+  S.store.set(S.menuOpenKey(), { at: Date.now(), sel: (await OBR.player.getSelection()) || [] });
   st.me = { id: OBR.player.id, name: await OBR.player.getName(), role: await OBR.player.getRole() };
+  // «кем ходить» мог смениться (выделили свой токен) — перерисовать
+  window.addEventListener("storage", (e) => e.key === S.actorKey() && render());
   S.applyTheme(await OBR.theme.getTheme());
   await load();
   render();

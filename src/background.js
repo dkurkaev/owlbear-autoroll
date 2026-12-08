@@ -12,6 +12,32 @@ import * as S from "./shared.js";
 let role = "PLAYER";
 
 /**
+ * «Кем ходить» — последний свой токен, выделенный на карте. Правый клик тоже выделяет токен,
+ * поэтому выбор засчитывается через 0,9 с — если окно атаки не открылось сразу (до 0,6 с) на этом же
+ * выделении: тогда это был правый клик, и токен — цель, а не выбор.
+ */
+function trackSelection(sel) {
+  if (!sel?.length) return;
+  const at = Date.now();
+  setTimeout(async () => {
+    const open = S.store.get(S.menuOpenKey(), null);
+    if (open && open.sel?.join() === sel.join() && open.at - at < 600 && open.at >= at - 50) return;
+    try {
+      const items = await OBR.scene.items.getItems(sel);
+      const cs = new Map();
+      for (const it of items) {
+        const c = S.isToken(it) ? S.toCombatant(it) : null;
+        if (c?.sheet) cs.set(it.id, c);
+      }
+      const id = S.ownInSelection(sel, cs, OBR.player.id);
+      if (id) S.store.set(S.actorKey(), id);
+    } catch {
+      /* сцена закрыта */
+    }
+  }, 900);
+}
+
+/**
  * Результат броска — карточкой в своём окне поверх карты (toast.html).
  * Если окно уже открыто, оно получит запись само; если открыть не вышло — обычное уведомление Owlbear.
  */
@@ -27,13 +53,12 @@ async function showResult(entry) {
   }
 }
 
-/** Игрок: свой персонаж — в метаданные игрока, чтобы мастер видел его в панели. */
+/** Игрок: свои листы — в метаданные игрока, чтобы мастер видел их в панели. */
 async function publishCharacter() {
   if (role === "GM") return;
-  const lib = S.store.get(S.MY_CHAR_KEY, {});
-  const raw = Object.values(lib)[0] || null;
+  const list = Object.values(S.store.get(S.MY_CHAR_KEY, {})).filter((raw) => raw?.name && String(raw.type || "pc") !== "npc");
   try {
-    await OBR.player.setMetadata({ [S.PLAYER_CHAR]: raw || undefined });
+    await OBR.player.setMetadata({ [S.PLAYER_CHARS]: list, [S.PLAYER_CHAR]: undefined });
   } catch (e) {
     console.warn("[Автоброски] не удалось показать персонажа мастеру:", e);
   }
@@ -66,7 +91,13 @@ OBR.onReady(async () => {
 
   // Высота окна — последняя, которую окно подобрало под себя (у каждого игрока своя).
   OBR.contextMenu.create(S.menuConfig(S.store.get(S.MENU_H_KEY, 300)));
+  let lastSel = "";
   OBR.player.onChange((p) => {
+    const sel = p.selection || [];
+    if (sel.join() !== lastSel) {
+      lastSel = sel.join();
+      trackSelection(sel);
+    }
     if (p.role !== role) {
       role = p.role;
       publishCharacter();
