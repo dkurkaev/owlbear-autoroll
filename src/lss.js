@@ -6,7 +6,8 @@
 // СЛ и бонус атаки заклинаний, список атак (weaponsList), ресурсы (как счётчики использований).
 // Чего нет в экспорте: тексты заклинаний — LSS хранит только их ID, их нужно добавить вручную.
 
-import { ABILITIES, SKILLS, knownDamageType, parseDice } from "./engine.js?v=1.6.3";
+import { ABILITIES, SKILLS, knownDamageType, parseDice } from "./engine.js?v=1.7.0";
+import { spellById, spellToAction } from "./spells.js?v=1.7.0";
 
 const num = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
@@ -277,9 +278,19 @@ export function lssToSheet(d, spellIds = []) {
     warnings.push(
       `Из текста LSS взято: ${[...ab.actions.map((a) => a.name), ab.extraAttack > 1 ? `атак за действие — ${ab.extraAttack}` : null].filter(Boolean).join(", ")}. Проверьте в «Способностях» — там же добавляются остальные.`,
     );
+  // Заклинания: в экспорте только их номера в LSS — по ним берём из справочника (src/spells-data.js,
+  // «Гримуар» LSS, редакция 2014, SRD). Чего там нет (редакция 2024, свои заклинания) — предупреждаем.
+  if (spellIds.length) {
+    const ids = [...new Set(spellIds)];
+    sheet.lssSpells = ids;
+    const spellMod = spellAb && ABILITIES.includes(spellAb) ? mods[spellAb] : 0;
+    const found = ids.map(spellById).filter(Boolean);
+    for (const sp of found) if (!actions.some((a) => a.name.toLowerCase() === sp.name.toLowerCase())) actions.push(spellToAction(sp, { level, spellMod }));
+    const missing = ids.length - found.length;
+    if (missing)
+      warnings.push(`Заклинаний из LSS не нашлось в справочнике: ${missing} (в нём заклинания SRD редакции 2014; свои и из 2024 — нет). Их можно добавить вручную в «Заклинаниях».`);
+  }
   sheet.actions = actions;
-  // Сами заклинания в экспорт не попадают — только их ID в базе LSS. Сохраняем, чтобы сопоставить со справочником.
-  if (spellIds.length) sheet.lssSpells = [...new Set(spellIds)];
 
   // Классовые добавки к удару — выбираются в окне атаки до броска. Считаем по уровню КЛАССА, а не персонажа.
   const cls = String(d?.info?.charClass?.value || "");
@@ -430,10 +441,15 @@ export function lssAbilities(d, vars, resources = []) {
   return { actions, extraAttack };
 }
 
-/** ID подготовленных/известных заклинаний (их тексты в экспорт не попадают). */
+/**
+ * Номера заклинаний, которые персонаж может сотворить сейчас: подготовленные (у чародея, барда и т.п.
+ * LSS хранит там же известные), полученные от умений и без ячеек. Книга волшебника — только если
+ * ничего не подготовлено (иначе в окно атаки попали бы все заклинания из книги).
+ */
 export function lssSpellIds(row) {
   const s = row?.spells || {};
-  return [...new Set([...(s.prepared || []), ...(s.book || []), ...(s.granted || []), ...(s.slotless || [])].map(String))];
+  const now = [...(s.prepared || []), ...(s.granted || []), ...(s.slotless || [])];
+  return [...new Set((now.length ? now : s.book || []).map(String))];
 }
 
 export function lssSpellCount(row) {

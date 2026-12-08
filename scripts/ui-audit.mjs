@@ -263,7 +263,7 @@ try {
   await panel(pl, "p04-player-card-onmap");
   await click(pl, "#app .card button", "Заклинания");
   await panel(pl, "p05-player-spells-empty");
-  for (const q of ["Лечение ран", "Благословение", "Ложная жизнь", "Огненный снаряд", "Палящий луч"]) {
+  for (const q of ["Лечение ран", "Благословение", "Псевдожизнь", "Огненный снаряд", "Палящий луч"]) {
     await pl.$eval("#app input.search", (el, v) => ((el.value = v), el.dispatchEvent(new Event("input"))), q);
     await wait(120);
     await pl.$$eval("#app .spell", (rows, v) => rows.find((r) => r.textContent.startsWith(v))?.querySelector("button")?.click(), q);

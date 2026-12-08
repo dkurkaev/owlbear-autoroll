@@ -155,3 +155,50 @@ test("кара и скрытая атака — по уровню своего �
   assert.equal(r.sheet.riders, undefined);
   assert.ok(r.warnings.some((w) => /Паладин в мультиклассе/.test(w)));
 });
+
+test("заклинания из экспорта LSS — по номерам из «Гримуара»: сразу в лист, чужие номера — предупреждение", async () => {
+  const { lssSpellIds } = await import("../src/lss.js");
+  const FIRE_BOLT = "65d3c169f3d820fa1add429e"; // Огненный снаряд
+  const FIREBALL = "65d3c16df3d820fa1add458b"; // Огненный шар
+  const CURE = "65d3c172f3d820fa1add4871"; // Лечение ран
+  const d = {
+    ...data,
+    info: { charClass: { value: "Волшебник" }, level: { value: 5 } },
+    spellsInfo: { base: { code: "int" } },
+    stats: { ...data.stats, int: { score: 18 } },
+  };
+  const { sheet, warnings } = lssToSheet(d, [FIRE_BOLT, FIREBALL, CURE, "000000000000000000000000"]);
+  const by = Object.fromEntries(sheet.actions.filter((a) => a.spell).map((a) => [a.name, a]));
+  assert.equal(by["Огненный снаряд"].damage, "2d10 огонь", "заговор вырос на 5 уровне");
+  assert.equal(by["Огненный снаряд"].attack, "spell");
+  assert.equal(by["Огненный шар"].save, "dex");
+  assert.equal(by["Огненный шар"].half, true);
+  assert.equal(by["Огненный шар"].lss, FIREBALL);
+  assert.match(by["Лечение ран"].heal, /^1d8\+\d+$/);
+  assert.ok(warnings.some((w) => /не нашлось в справочнике: 1/.test(w)));
+  const s = parseSheet(sheet);
+  assert.equal(s.actions.find((a) => a.name === "Огненный шар").kind, "save");
+  // в окно атаки — то, что можно сотворить сейчас: подготовленные, а книга волшебника — только если ничего не подготовлено
+  assert.deepEqual(lssSpellIds({ spells: { prepared: ["a"], book: ["a", "b", "c"], granted: ["g"] } }), ["a", "g"]);
+  assert.deepEqual(lssSpellIds({ spells: { prepared: [], book: ["b", "c"] } }), ["b", "c"]);
+});
+
+test("справочник LSS: номера уникальны, ключевые заклинания разобраны верно", async () => {
+  const { SPELLS, spellById } = await import("../src/spells.js");
+  assert.ok(SPELLS.length >= 300);
+  assert.equal(new Set(SPELLS.map((s) => s.id)).size, SPELLS.length);
+  for (const s of SPELLS) {
+    assert.match(s.id, /^[0-9a-f]{24}$/, s.name);
+    assert.ok(s.level >= 0 && s.level <= 9, s.name);
+  }
+  const by = (n) => SPELLS.find((s) => s.name === n);
+  assert.deepEqual([by("Огненный шар").save, by("Огненный шар").damage, by("Огненный шар").half, by("Огненный шар").upcast], ["dex", "8d6 огонь", true, "1d6"]);
+  assert.equal(by("Волшебная стрела").count, 3);
+  assert.equal(by("Духовные стражи").damage, "3d8 излучение", "«или некротического» — выбор, а не сумма");
+  assert.equal(by("Град").damage, "2d8 дробящий + 4d6 холод");
+  assert.equal(by("Ядовитые брызги").save, "con", "Выносливость = Телосложение");
+  assert.equal(by("Электрошок").attack, "melee");
+  assert.equal(by("Лечение ран").heal, "1d8+[MOD]");
+  assert.ok(by("Благословение").concentration);
+  assert.equal(spellById("65d3c169f3d820fa1add429e").name, "Огненный снаряд");
+});

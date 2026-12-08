@@ -1,11 +1,11 @@
 // Панель «Автобросков» (кнопка расширения в левом верхнем углу Owlbear): персонажи, монстры, журнал.
 // В бою панель не нужна: атаки, заклинания и проверки — в меню по правому клику на токене (menu.js).
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.6.3";
-import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.6.3";
-import { searchSpells, spellToAction } from "./spells.js?v=1.6.3";
-import { renderEntry } from "./results.js?v=1.6.3";
-import * as S from "./shared.js?v=1.6.3";
+import * as E from "./engine.js?v=1.7.0";
+import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.7.0";
+import { searchSpells, spellById, spellToAction } from "./spells.js?v=1.7.0";
+import { renderEntry } from "./results.js?v=1.7.0";
+import * as S from "./shared.js?v=1.7.0";
 
 // ───────────────────────── DOM-помощник ─────────────────────────
 function h(tag, props = {}, ...kids) {
@@ -134,7 +134,9 @@ function addMine(raw) {
 function withOldSpells(raw, prev) {
   if (!prev) return raw;
   const lower = (x) => x.name.toLowerCase();
-  const keep = (prev.actions || []).filter((a) => a.spell || a.level >= 1 || a.custom);
+  // заклинания из LSS (с номером lss) приходят заново; оставляем добавленные вручную, если LSS не дал такое же
+  const fromLss = new Set((raw.actions || []).filter((a) => a.lss).map(lower));
+  const keep = (prev.actions || []).filter((a) => a.custom || ((a.spell || a.level >= 1) && !a.lss && !fromLss.has(lower(a))));
   const keepNames = new Set(keep.map(lower));
   const actions = [...(raw.actions || []).filter((a) => !keepNames.has(lower(a))), ...keep];
   const keepR = (prev.riders || []).filter((r) => r.custom);
@@ -962,13 +964,13 @@ function viewSpells() {
     listBox.replaceChildren(...(rows.length ? rows : [h("div", { class: "spell muted" }, "Ничего не нашлось.")]));
   };
   fill();
-  const lssN = sheet?.lssSpells?.length || 0;
+  const lssMissing = (sheet?.lssSpells || []).filter((id) => !spellById(id)).length;
   return h(
     "div",
     { class: "view" },
     h("div", { class: "row" }, h("button", { class: "mini", onclick: () => ((ui.view = null), render()) }, "← назад"), h("b", { class: "grow" }, `Заклинания: ${v.name}`)),
-    lssN && !have.length
-      ? h("p", { class: "hint" }, `В LSS у персонажа заклинаний: ${lssN}, но LSS отдаёт в экспорт только их номера. Добавьте нужные из справочника ниже.`)
+    lssMissing
+      ? h("p", { class: "hint" }, `Из LSS не нашлось в справочнике: ${lssMissing} (свои или из редакции 2024). Добавьте их вручную ниже.`)
       : null,
     h("h3", {}, `У персонажа (${have.length})`),
     have.length

@@ -1,9 +1,9 @@
 // Общее для панели, меню на токенах и фонового скрипта: запись в токены, тема, журнал.
 // Ключи и разбор данных токена — в tokens.js (без зависимостей от Owlbear, проверяется тестами).
 import OBR from "../vendor/obr-sdk.js";
-import { ID, statePatch, applyPatch, canUpdate } from "./tokens.js?v=1.6.3";
+import { ID, statePatch, applyPatch, canUpdate } from "./tokens.js?v=1.7.0";
 
-export * from "./tokens.js?v=1.6.3";
+export * from "./tokens.js?v=1.7.0";
 export const CH_LOG = `${ID}/log`;
 export const CH_APPLY = `${ID}/apply`;
 export const LABEL_OF = `${ID}/label-of`;
@@ -24,7 +24,7 @@ export function menuConfig(height) {
         filter: { every: [{ key: "layer", value: "CHARACTER" }] },
       },
     ],
-    embed: { url: new URL("../menu.html?v=1.6.3", import.meta.url).href, height: Math.round(Math.max(MENU_MIN, Math.min(MENU_MAX, height))) },
+    embed: { url: new URL("../menu.html?v=1.7.0", import.meta.url).href, height: Math.round(Math.max(MENU_MIN, Math.min(MENU_MAX, height))) },
   };
 }
 export const MENU_H_KEY = "qf-menu-height";
@@ -45,7 +45,7 @@ export function toastConfig(viewportWidth, side = "right") {
   const horizontal = side === "left" ? "LEFT" : "RIGHT";
   return {
     id: TOAST_ID,
-    url: new URL("../toast.html?v=1.6.3", import.meta.url).href,
+    url: new URL("../toast.html?v=1.7.0", import.meta.url).href,
     width: TOAST_WIDTH,
     height: 140,
     anchorReference: "POSITION",
