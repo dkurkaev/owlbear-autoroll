@@ -23,6 +23,7 @@ export const FILES = [
   "menu.html",
   "background.html",
   "toast.html",
+  "spell.html",
   ...readdirSync(join(ROOT, "src"))
     .filter((f) => f.endsWith(".js"))
     .map((f) => `src/${f}`),

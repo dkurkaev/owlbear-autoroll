@@ -177,6 +177,35 @@ const byId = new Map();
 for (const r of recs) if (!byId.has(r.id)) byId.set(r.id, r);
 const spells = [...byId.values()].map(parseOne).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, "ru"));
 
+// Тексты описаний — отдельным файлом: их читает только карточка заклинания (spell.html), а окно атаки
+// и панель не грузят лишние сотни килобайт. Чиним склейки вроде «урона.Пламя» и «2d6урона».
+const tidy = (s) =>
+  s
+    .replace(/([.!?])(?=[А-ЯЁA-Z])/g, "$1 ")
+    .replace(/(\d+[dк]\d+)(?=[а-яё])/g, "$1 ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+function textOf(rec) {
+  const lines = rec.text.split("\n").map((s) => s.trim()).filter(Boolean);
+  const iComp = lines.findIndex((l) => l.startsWith("Компоненты:"));
+  const iCls = lines.findIndex((l) => /^Доступно классам/.test(l));
+  return tidy(lines.slice(iComp + 1, iCls > 0 ? iCls : undefined).join("\n"));
+}
+const texts = Object.fromEntries([...byId.values()].map((r) => [r.id, textOf(r)]));
+writeFileSync(
+  join(ROOT, "src/spells-text.js"),
+  `// Сгенерировано scripts/lss-spells.mjs: описания заклинаний из «Гримуара» Long Story Short (редакция 2014).
+// Текст — перевод System Reference Document 5.1 (cyborgsandmages; правки Long Story Short),
+// лицензия Creative Commons BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/
+// Этот файл распространяется на тех же условиях. Оригинал SRD 5.1 — Wizards of the Coast, OGL 1.0a.
+// Не править руками — перезапустите скрипт. Ключ — номер заклинания в LSS.
+export const SPELL_TEXT = {
+${Object.entries(texts).map(([id, t]) => `  ${JSON.stringify(id)}: ${JSON.stringify(t)},`).join("\n")}
+};
+`,
+);
+
 const line = (sp) => "  " + JSON.stringify(sp) + ",";
 const out = `// Сгенерировано scripts/lss-spells.mjs из «Гримуара» Long Story Short (редакция 2014, заклинания SRD).
 // Не править руками — перезапустите скрипт. id — номер заклинания в LSS (как в экспорте персонажа).

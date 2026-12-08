@@ -3,12 +3,19 @@
 // номер LSS, названия, круг, школа, время, дистанция, длительность, компоненты, классы и механика
 // (атака или спасбросок, урон, половина при успехе, лечение, рост заговоров и урона на высоких кругах).
 // По номеру LSS заклинания из экспорта персонажа сразу попадают в лист.
-import { SPELLS } from "./spells-data.js?v=1.7.0";
+import { SPELLS } from "./spells-data.js?v=1.8.0";
 
 export { SPELLS };
 
 const BY_ID = new Map(SPELLS.map((sp) => [sp.id, sp]));
 export const spellById = (id) => BY_ID.get(String(id)) || null;
+const BY_NAME = new Map(SPELLS.map((sp) => [sp.name.toLowerCase(), sp]));
+export const spellByName = (name) => BY_NAME.get(String(name || "").trim().toLowerCase()) || null;
+/** Заклинание справочника для действия листа: по номеру LSS, иначе по названию. */
+export function spellOf(a) {
+  if (!a) return null;
+  return (a.lss && spellById(a.lss)) || ((a.spell || a.level >= 1) && spellByName(a.name)) || null;
+}
 
 // Заговоры: урон растёт на 5, 11 и 17 уровне персонажа.
 const tierFor = (level) => (level >= 17 ? 4 : level >= 11 ? 3 : level >= 5 ? 2 : 1);

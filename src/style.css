@@ -133,6 +133,7 @@ small { color: var(--fg2); }
 .view textarea { flex: 1; min-height: 200px; resize: none; }
 .view .spells { flex: 1; min-height: 120px; max-height: none; }
 .view .spells.mine { flex: 0 1 auto; min-height: 0; max-height: 34vh; }
+.view .spells.mine:has(.spell-open) { max-height: none; } /* развёрнутое заклинание видно целиком — прокручивается вся панель */
 .view h3 { margin: 6px 0 0; }
 
 /* способности */
@@ -200,6 +201,12 @@ summary { cursor: pointer; color: var(--fg2); }
 .spell.muted { color: var(--fg2); }
 .spell .add, .spell .has { flex: none; width: 28px; height: 24px; padding: 0; display: grid; place-items: center; }
 .spell .has { color: var(--ok); font-weight: 700; }
+.spell .sname { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 5px; padding: 4px 0; border: none; background: none; text-align: left; font: inherit; color: var(--fg); cursor: pointer; }
+.spell .sname small { white-space: nowrap; }
+.spell .sname .chev { flex: none; width: 10px; color: var(--fg2); font-size: 10px; transition: transform 0.12s; }
+.spell .sname.open .chev { transform: rotate(90deg); }
+.spell-open { border-bottom: 1px solid var(--line); background: var(--bg2); }
+.spell-open .spell-card { padding: 8px 12px 10px; }
 .spell-lvl { position: sticky; top: 0; z-index: 1; padding: 5px 10px; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg2); background: var(--bg2); border-bottom: 1px solid var(--line); }
 
 /* окно атаки (правый клик) — Owlbear даёт ~255px ширины; всё плотно, высоту подгоняет menu.js */
@@ -243,6 +250,10 @@ html:has(.menu-body), .menu-body { background: transparent; }
 #menu .act-row.spent { opacity: 0.5; }
 #menu .lvl { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; font-size: 10.5px; color: var(--fg2); text-transform: uppercase; letter-spacing: 0.05em; }
 #menu .dots { letter-spacing: 1px; color: var(--fg); text-transform: none; }
+/* ячейки круга: − ●●○ + (потратить/вернуть вручную) */
+#menu .slots { display: inline-flex; align-items: center; gap: 4px; }
+#menu .slot-btn { width: 18px; height: 16px; padding: 0; line-height: 14px; font-size: 12px; border-radius: 5px; text-transform: none; }
+#menu .slot-btn:disabled { opacity: 0.3; cursor: default; }
 #menu .conc { padding: 3px 6px; border-radius: 7px; background: color-mix(in srgb, var(--accent) 18%, transparent); justify-content: space-between; }
 #menu .hint, #menu .empty { margin: 2px 0; padding: 0; text-align: left; color: var(--fg2); font-size: 12px; }
 
@@ -256,3 +267,25 @@ html:has(.menu-body), .menu-body { background: transparent; }
 #menu .chip-btn small.left { opacity: 0.75; font-size: 10px; }
 #menu .chip-btn:disabled { opacity: 0.4; cursor: default; }
 #menu .chip-btn.aoe { flex: none; }
+
+/* ───────── карточка заклинания (окно при наведении в окне атаки и «развернуть» в панели) ───────── */
+html:has(.spell-body), .spell-body { background: transparent; overflow: hidden; }
+#spell { padding: 1px; }
+.spell-body .spell-card { overflow-y: auto; background: color-mix(in srgb, var(--bg) 96%, black); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); }
+.spell-card { padding: 10px 12px; font-size: 12.5px; line-height: 1.45; }
+.spell-card header { display: flex; align-items: flex-start; gap: 8px; }
+.spell-card .sc-title { flex: 1; min-width: 0; }
+.spell-card .sc-title b { font-size: 14px; }
+.spell-card .sc-title .en { margin-left: 6px; color: var(--fg2); font-size: 11.5px; }
+.spell-card .x { flex: none; width: 22px; height: 22px; padding: 0; border: none; background: none; color: var(--fg2); font-size: 16px; line-height: 20px; }
+.spell-card .sc-sub { margin-top: 1px; color: var(--fg2); font-size: 11.5px; }
+.spell-card .sc-props { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 8px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--chip); }
+.spell-card .sc-props dt { color: var(--fg2); }
+.spell-card .sc-props dd { margin: 0; }
+.spell-card .sc-mech { margin-top: 8px; padding: 5px 8px; border-left: 3px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.spell-card .sc-mech div + div { font-weight: 400; color: var(--fg2); }
+.spell-card .sc-text p { margin: 8px 0 0; }
+.spell-card .sc-text p.up b { color: var(--accent); }
+.spell-card .sc-classes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.spell-card .sc-classes span { padding: 1px 7px; border-radius: 999px; background: var(--chip); font-size: 11px; }
+.spell-card .sc-src { margin-top: 8px; color: var(--fg2); font-size: 10px; opacity: 0.8; }

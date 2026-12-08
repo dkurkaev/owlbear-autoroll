@@ -6,8 +6,10 @@
 //  • выделили сначала своего, потом Shift+клик по целям — ходит первый выделенный;
 //  • ⇄ меняет местами: цель становится атакующим, а атакующий — целью.
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.7.0";
-import * as S from "./shared.js?v=1.7.0";
+import * as E from "./engine.js?v=1.8.0";
+import * as S from "./shared.js?v=1.8.0";
+import { toastSide } from "./results.js?v=1.8.0";
+import { spellOf } from "./spells.js?v=1.8.0";
 
 const st = {
   me: null,
@@ -193,25 +195,72 @@ function svgIcon(name) {
   return span;
 }
 
-/** Строка действия: название слева, коротко бонус и урон справа; полное описание — в подсказке. */
+// ───────── карточка заклинания при наведении (spell.html) ─────────
+// Наведение на заклинание открывает карточку в нижнем углу на свободной стороне экрана (окно по ПКМ Owlbear
+// рисует поверх всплывающих окон); дальше она показывает последнее заклинание под мышью, пока открыто окно
+// атаки. Наведение на атаку или способность, смена вкладки — карточка закрывается.
+const card = { timer: null, open: false };
+function hoverSpell(sp) {
+  clearTimeout(card.timer);
+  card.timer = setTimeout(() => showCard(sp).catch((e) => console.warn("[Автоброски] карточка заклинания:", e)), 250);
+}
+async function showCard(sp) {
+  S.store.set(S.spellShowKey(), { id: sp.id, at: Date.now() });
+  if (card.open) return; // открытая карточка сама переключится по записи выше
+  const [vw, vh] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
+  const side = toastSide(await S.selectionScreenX(), vw);
+  card.open = true;
+  await OBR.popover.open(S.spellConfig(vw, vh, side, sp.id));
+}
+function hideCard() {
+  clearTimeout(card.timer);
+  if (!card.open) return;
+  card.open = false;
+  OBR.popover.close(S.SPELL_ID).catch(() => {});
+}
+
+/** Строка действия: название слева, коротко бонус и урон справа; у заклинаний полное описание — в карточке. */
 function actionButton(actor, a) {
   const left = a.uses ? a.uses - (actor.state.uses[a.name] || 0) : null;
   const noSlot = a.level && actor.sheet.slots[a.level] != null && E.slotsLeft(actor.sheet, actor.state, a.level) <= 0;
   const full = E.describeAction(a, actor.sheet);
+  const sp = a.spell ? spellOf(a) : null;
   return h(
     "button",
-    { class: `act-row ${left === 0 || noSlot ? "spent" : ""}`, title: `${a.name}: ${full}${a.note ? `\n${a.note}` : ""}`, disabled: st.busy, onclick: () => act(a.name) },
+    {
+      class: `act-row ${left === 0 || noSlot ? "spent" : ""}`,
+      title: sp ? null : `${a.name}: ${full}${a.note ? `\n${a.note}` : ""}`,
+      disabled: st.busy,
+      onclick: () => act(a.name),
+      onmouseenter: () => (sp ? hoverSpell(sp) : hideCard()),
+      onmouseleave: () => clearTimeout(card.timer),
+    },
     h("span", { class: "nm" }, a.name),
     left != null ? h("span", { class: "uses" }, `${left}/${a.uses}`) : null,
     h("span", { class: "br" }, E.briefAction(a)),
   );
 }
 
+/** Ячейки круга: точки и −/+ — потратить или вернуть ячейку вручную (особые умения вроде атак лютней). */
 function slotDots(actor, lvl) {
   const n = actor.sheet.slots[lvl];
   if (n == null) return null;
   const left = Math.max(0, E.slotsLeft(actor.sheet, actor.state, lvl));
-  return h("span", { class: "dots", title: `осталось ячеек: ${left} из ${n}` }, "●".repeat(left) + "○".repeat(Math.max(0, n - left)));
+  const change = (d) =>
+    run(({ actor: a }) => {
+      const used = (a.state.slots || {})[lvl] || 0;
+      const next = Math.min(n, Math.max(0, used + d));
+      if (next === used) return null;
+      const title = d > 0 ? `тратит ячейку ${lvl} круга (вручную)` : `возвращает ячейку ${lvl} круга (вручную)`;
+      return stateEntry(a, title, "✨", { ...a.state, slots: { ...(a.state.slots || {}), [lvl]: next } });
+    });
+  return h(
+    "span",
+    { class: "slots" },
+    h("button", { class: "slot-btn", title: `потратить ячейку ${lvl} круга`, "aria-label": `потратить ячейку ${lvl} круга`, disabled: st.busy || left <= 0, onclick: () => change(1) }, "−"),
+    h("span", { class: "dots", title: `осталось ячеек: ${left} из ${n}` }, "●".repeat(left) + "○".repeat(Math.max(0, n - left))),
+    h("button", { class: "slot-btn", title: `вернуть ячейку ${lvl} круга`, "aria-label": `вернуть ячейку ${lvl} круга`, disabled: st.busy || left >= n, onclick: () => change(-1) }, "+"),
+  );
 }
 
 function listView(actor, list, empty) {
@@ -230,11 +279,14 @@ function spellsView(actor) {
         h("button", { class: "mini", onclick: () => run(({ actor: a }) => stateEntry(a, `прекращает концентрацию на «${a.state.conc}»`, "◎", { ...a.state, conc: null })) }, "прервать"),
       ),
     );
-  if (!spells.length) return [...out, h("p", { class: "empty" }, "Заклинаний нет.")];
-  const levels = [...new Set(spells.map((a) => a.level || 0))].sort((a, b) => a - b);
+  // круги — с заклинаниями и с ячейками (ячейку можно потратить вручную, даже если заклинаний этого круга нет)
+  const slotLevels = Object.keys(actor.sheet.slots || {}).map(Number).filter((l) => actor.sheet.slots[l] > 0);
+  const levels = [...new Set([...spells.map((a) => a.level || 0), ...slotLevels])].sort((a, b) => a - b);
+  if (!levels.length) return [...out, h("p", { class: "empty" }, "Заклинаний нет.")];
   for (const lvl of levels) {
+    const list = spells.filter((a) => (a.level || 0) === lvl);
     out.push(h("div", { class: "lvl" }, h("span", {}, lvl ? `${lvl} круг` : "Заговоры"), lvl ? slotDots(actor, lvl) : null));
-    out.push(h("div", { class: "list" }, spells.filter((a) => (a.level || 0) === lvl).map((a) => actionButton(actor, a))));
+    if (list.length) out.push(h("div", { class: "list" }, list.map((a) => actionButton(actor, a))));
   }
   return out;
 }
@@ -309,6 +361,7 @@ function render() {
   const lists = { weapons: attacksOf(actor.sheet), abilities: abilitiesOf(actor.sheet), spells: spellsOf(actor.sheet) };
   let tab = S.store.get(TAB_KEY, "weapons");
   if (!lists[tab]) tab = "weapons";
+  if (tab !== "spells") hideCard();
   const tabBtn = (id, ico, label) =>
     h(
       "button",
@@ -364,7 +417,10 @@ OBR.onReady(async () => {
   setInterval(() => S.store.set(S.menuAliveKey(), Date.now()), 500);
   st.me = { id: OBR.player.id, name: await OBR.player.getName(), role: await OBR.player.getRole() };
   // «кем ходить» мог смениться (выделили свой токен) — перерисовать
-  window.addEventListener("storage", (e) => e.key === S.actorKey() && render());
+  window.addEventListener("storage", (e) => {
+    if (e.key === S.actorKey()) render();
+    if (e.key === S.spellShowKey() && S.store.get(S.spellShowKey(), null)?.closed) card.open = false; // закрыли крестиком
+  });
   S.applyTheme(await OBR.theme.getTheme());
   await load();
   render();

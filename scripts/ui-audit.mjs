@@ -115,7 +115,7 @@ async function menu(page, frame, name) {
 
 async function popover(page, name) {
   await wait(500);
-  const el = await page.$("#map .popover");
+  const el = await page.$('#map .popover[data-id="dnd-autoroll/toast"]');
   if (!el) return issues.push(`${name}: окно результатов не открылось`);
   const r = await el.evaluate((e) => e.getBoundingClientRect().toJSON());
   await page.screenshot({ path: join(OUT, `${name}.png`), clip: { x: r.x - 12, y: r.y - 12, width: r.width + 24, height: r.height + 24 } });
@@ -266,11 +266,16 @@ try {
   for (const q of ["Лечение ран", "Благословение", "Псевдожизнь", "Огненный снаряд", "Палящий луч"]) {
     await pl.$eval("#app input.search", (el, v) => ((el.value = v), el.dispatchEvent(new Event("input"))), q);
     await wait(120);
-    await pl.$$eval("#app .spell", (rows, v) => rows.find((r) => r.textContent.startsWith(v))?.querySelector("button")?.click(), q);
+    await pl.$$eval("#app .spell", (rows, v) => rows.find((r) => r.textContent.replace("▸", "").startsWith(v))?.querySelector("button.add")?.click(), q);
     await wait(300);
   }
   await pl.$eval("#app input.search", (el) => ((el.value = ""), el.dispatchEvent(new Event("input"))));
   await panel(pl, "p06-player-spells");
+  // развернуть заклинание в списке персонажа — полная карточка с описанием
+  await click(pl, "#app .spells.mine .sname", "▸Огненный снаряд");
+  if (!(await pl.$("#app .spell-open .spell-card .sc-text"))) issues.push("p06b: развёрнутое заклинание без описания");
+  await panel(pl, "p06b-player-spell-open");
+  await click(pl, "#app .spells.mine .sname", "▸Огненный снаряд");
   await click(pl, "#app button", "← назад");
   // способности: список и форма новой способности (спасбросок с уроном и расходом ресурса)
   await click(pl, "#app .card button", "Способности");
@@ -297,7 +302,7 @@ try {
   await gm.bringToFront();
   await wait(600);
   const gmToast = await gm.evaluate(() => {
-    const p = document.querySelector("#map .popover");
+    const p = document.querySelector('#map .popover[data-id="dnd-autoroll/toast"]');
     const m = document.getElementById("map").getBoundingClientRect();
     return p ? { right: m.right - p.getBoundingClientRect().right, left: p.getBoundingClientRect().left - m.left } : null;
   });
@@ -313,7 +318,50 @@ try {
   await menu(pl, f, "m05-player-menu-spells");
   await click(f, "button.act-row", "Благословение");
   await menu(pl, f, "m06-player-menu-concentration");
+  // наведение на заклинание — карточка с описанием в нижнем углу, не под окном по ПКМ
+  await pl.evaluate(() => window.__OBR_MOCK__.popover.close("dnd-autoroll/toast"));
+  await f.$$eval("button.act-row", (bs) => bs.find((b) => b.textContent.startsWith("Огненный снаряд")).dispatchEvent(new MouseEvent("mouseenter")));
+  await wait(1200);
+  const sc = await pl.evaluate(() => {
+    const p = document.querySelector('#map .popover[data-id="dnd-autoroll/spell"]');
+    if (!p) return null;
+    const r = p.getBoundingClientRect(), c = document.getElementById("ctx").getBoundingClientRect(), m = document.getElementById("map").getBoundingClientRect();
+    const overlap = r.x < c.x + c.width && c.x < r.x + r.width && r.y < c.y + c.height && c.y < r.y + r.height;
+    return { overlap, bottomGap: m.bottom - r.bottom, rect: r.toJSON() };
+  });
+  if (!sc) issues.push("s01: карточка заклинания не открылась при наведении");
+  else {
+    if (sc.overlap) issues.push("s01: карточка заклинания под окном по ПКМ");
+    if (sc.bottomGap > 40) issues.push(`s01: карточка не в нижнем углу (${Math.round(sc.bottomGap)}px от низа)`);
+    const sf = pl.frames().find((x) => x.url().includes("spell-preview"));
+    const txt = await sf.$eval(".spell-card", (e) => e.innerText);
+    if (!/Огненный снаряд/.test(txt) || !/огнём|урона/.test(txt)) issues.push("s01: в карточке нет описания «Огненного снаряда»");
+    for (const p of await sf.evaluate(layoutCheck, "#spell")) issues.push(`s01: ${p}`);
+    const mapBox = await pl.$eval("#map", (e) => e.getBoundingClientRect().toJSON());
+    await pl.screenshot({ path: join(OUT, "s01-spell-card-hover-map.png"), clip: mapBox });
+    await pl.screenshot({ path: join(OUT, "s01-spell-card.png"), clip: { x: sc.rect.x - 8, y: sc.rect.y - 8, width: sc.rect.width + 16, height: sc.rect.height + 16 } });
+    shots.push("s01-spell-card-hover-map", "s01-spell-card");
+    // другое заклинание — карточка переключается; вкладка атак — закрывается
+    await f.$$eval("button.act-row", (bs) => bs.find((b) => b.textContent.startsWith("Лечение ран")).dispatchEvent(new MouseEvent("mouseenter")));
+    await wait(900);
+    const txt2 = await sf.$eval(".spell-card", (e) => e.innerText).catch(() => "");
+    if (!/Лечение ран/.test(txt2)) issues.push("s01: карточка не переключилась на «Лечение ран»");
+  }
+  // ячейки вручную: − тратит ячейку 1 круга, + возвращает
+  const dots = () => f.$$eval("#menu .lvl .dots", (ds) => ds.map((d) => d.textContent));
+  const before = await dots();
+  await click(f, "#menu .slot-btn[aria-label='потратить ячейку 1 круга']", "");
+  await wait(500);
+  const mid = await dots();
+  await menu(pl, f, "m06b-player-menu-slot-spent");
+  await click(f, "#menu .slot-btn[aria-label='вернуть ячейку 1 круга']", "");
+  await wait(500);
+  const after = await dots();
+  if ((mid[0].match(/●/g) || []).length !== (before[0].match(/●/g) || []).length - 1) issues.push(`m06b: «−» не потратил ячейку (${before[0]} → ${mid[0]})`);
+  if (after[0] !== before[0]) issues.push(`m06b: «+» не вернул ячейку (${mid[0]} → ${after[0]})`);
   await click(f, ".tab[data-tab=weapons]", "");
+  await wait(400);
+  if (await pl.$('#map .popover[data-id="dnd-autoroll/spell"]')) issues.push("s01: карточка заклинания не закрылась на вкладке атак");
 
   // Несколько листов: атакует последний выделенный на карте свой токен
   await pl.evaluate(() => window.__OBR_MOCK__.popover.close("dnd-autoroll/toast"));

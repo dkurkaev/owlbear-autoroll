@@ -202,3 +202,16 @@ test("справочник LSS: номера уникальны, ключевы�
   assert.ok(by("Благословение").concentration);
   assert.equal(spellById("65d3c169f3d820fa1add429e").name, "Огненный снаряд");
 });
+
+test("карточка заклинания: описание по номеру LSS, заклинание действия — по номеру или по названию", async () => {
+  const { SPELL_TEXT } = await import("../src/spells-text.js");
+  const { spellOf, SPELLS } = await import("../src/spells.js");
+  const { mechanics } = await import("../src/spellcard.js");
+  assert.equal(Object.keys(SPELL_TEXT).length, SPELLS.length, "у каждого заклинания есть описание");
+  const fb = spellOf({ name: "Огненный шар", spell: true });
+  assert.match(SPELL_TEXT[fb.id], /8d6 урона огнём/);
+  assert.doesNotMatch(SPELL_TEXT[fb.id], /\.[А-ЯЁ]/, "склейки «урона.Пламя» расклеены");
+  assert.equal(spellOf({ name: "что угодно", lss: fb.id }).name, "Огненный шар");
+  assert.equal(spellOf({ name: "Меч" }), null, "не заклинание — без карточки");
+  assert.deepEqual(mechanics(fb), ["Спасбросок Ловкости · 8d6 огонь · при успехе половина", "выше 3 круга: +1d6 за каждый круг"]);
+});

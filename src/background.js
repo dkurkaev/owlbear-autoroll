@@ -6,9 +6,9 @@
 // 3) У игрока — показывает мастеру своего персонажа (метаданные игрока в Owlbear): ставит его на карту мастер.
 // Хиты над токенами рисует Stat Bubbles for D&D — мы пишем хиты в его поля и своих подписей не делаем.
 import OBR from "../vendor/obr-sdk.js";
-import { entrySummary } from "./engine.js?v=1.7.0";
-import { toastSide } from "./results.js?v=1.7.0";
-import * as S from "./shared.js?v=1.7.0";
+import { entrySummary } from "./engine.js?v=1.8.0";
+import { toastSide } from "./results.js?v=1.8.0";
+import * as S from "./shared.js?v=1.8.0";
 
 let role = "PLAYER";
 
@@ -49,7 +49,7 @@ async function showResult(entry) {
   try {
     const vw = await OBR.viewport.getWidth();
     const menuOpen = Date.now() - S.store.get(S.menuAliveKey(), 0) < 1500; // у меня открыто окно по ПКМ
-    const side = toastSide(menuOpen ? await selectionScreenX() : NaN, vw);
+    const side = toastSide(menuOpen ? await S.selectionScreenX() : NaN, vw);
     const alive = Date.now() - S.store.get(S.toastAliveKey(), 0) < 1500;
     if (alive && side === toastSideNow) return; // окно уже открыто там, где нужно, — запись оно получит само
     if (alive) await OBR.popover.close(S.TOAST_ID); // переезжает на другую сторону (карточки — из очереди)
@@ -61,13 +61,6 @@ async function showResult(entry) {
   }
 }
 
-/** Экранная X выделенного (кликнутого) токена: мир × масштаб + сдвиг вида. Без выделения — NaN. */
-async function selectionScreenX() {
-  const sel = (await OBR.player.getSelection()) || [];
-  if (!sel.length) return NaN;
-  const [b, pos, scale] = await Promise.all([OBR.scene.items.getItemBounds(sel), OBR.viewport.getPosition(), OBR.viewport.getScale()]);
-  return b.center.x * scale + pos.x;
-}
 
 /** Игрок: свои листы — в метаданные игрока, чтобы мастер видел их в панели. */
 async function publishCharacter() {

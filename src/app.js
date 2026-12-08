@@ -1,11 +1,12 @@
 // Панель «Автобросков» (кнопка расширения в левом верхнем углу Owlbear): персонажи, монстры, журнал.
 // В бою панель не нужна: атаки, заклинания и проверки — в меню по правому клику на токене (menu.js).
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.7.0";
-import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.7.0";
-import { searchSpells, spellById, spellToAction } from "./spells.js?v=1.7.0";
-import { renderEntry } from "./results.js?v=1.7.0";
-import * as S from "./shared.js?v=1.7.0";
+import * as E from "./engine.js?v=1.8.0";
+import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.8.0";
+import { searchSpells, spellById, spellOf, spellToAction } from "./spells.js?v=1.8.0";
+import { spellCard } from "./spellcard.js?v=1.8.0";
+import { renderEntry } from "./results.js?v=1.8.0";
+import * as S from "./shared.js?v=1.8.0";
 
 // ───────────────────────── DOM-помощник ─────────────────────────
 function h(tag, props = {}, ...kids) {
@@ -943,6 +944,15 @@ function viewSpells() {
   };
   const listBox = h("div", { class: "spells" });
   const levelName = (l) => (l ? `${l} круг` : "Заговоры");
+  // Название — кнопка: разворачивает под строкой всю карточку (свойства, механика, описание).
+  const isOpen = (key) => v.open === key;
+  const toggle = (key) => ((v.open = isOpen(key) ? null : key), render());
+  const nameBtn = (key, label, small) =>
+    h("button", { class: `sname ${isOpen(key) ? "open" : ""}`, "aria-expanded": String(isOpen(key)), title: isOpen(key) ? "свернуть" : "развернуть описание", onclick: () => toggle(key) }, h("span", { class: "chev" }, "▸"), label, small);
+  const details = (key, sp, a) =>
+    !isOpen(key)
+      ? null
+      : h("div", { class: "spell-open" }, sp ? spellCard(h, sp) : h("div", { class: "spell-card" }, h("b", {}, a.name), h("p", {}, ((p) => (p ? E.describeAction(p, sheet) : ""))(sheet?.actions.find((x) => x.name === a.name))), a.note ? h("p", {}, a.note) : null));
   const fill = () => {
     const found = searchSpells(v.q);
     const rows = [];
@@ -954,14 +964,15 @@ function viewSpells() {
         h(
           "div",
           { class: "spell" },
-          h("span", {}, sp.name, sp.concentration ? h("small", {}, " · конц.") : null),
+          nameBtn(`lib:${sp.id}`, sp.name, sp.concentration ? h("small", {}, " · конц.") : null),
           has
             ? h("span", { class: "has", title: "уже у персонажа" }, "✓")
             : h("button", { class: "mini add", title: "добавить", onclick: () => update([...(raw.actions || []), spellToAction(sp, sheet)]) }, "+"),
         ),
+        details(`lib:${sp.id}`, sp),
       );
     }
-    listBox.replaceChildren(...(rows.length ? rows : [h("div", { class: "spell muted" }, "Ничего не нашлось.")]));
+    listBox.replaceChildren(...(rows.length ? rows.filter(Boolean) : [h("div", { class: "spell muted" }, "Ничего не нашлось.")]));
   };
   fill();
   const lssMissing = (sheet?.lssSpells || []).filter((id) => !spellById(id)).length;
@@ -980,14 +991,15 @@ function viewSpells() {
           have
             .slice()
             .sort((a, b) => (a.level || 0) - (b.level || 0) || a.name.localeCompare(b.name, "ru"))
-            .map((a) =>
+            .map((a) => [
               h(
                 "div",
                 { class: "spell" },
-                h("span", {}, a.name, h("small", {}, ` · ${a.level ? a.level + " круг" : "заговор"}`)),
+                nameBtn(`mine:${a.name}`, a.name, h("small", {}, ` · ${a.level ? a.level + " круг" : "заговор"}`)),
                 h("button", { class: "mini add", title: "убрать", onclick: () => update((raw.actions || []).filter((x) => x !== a)) }, "×"),
               ),
-            ),
+              details(`mine:${a.name}`, spellOf(a), a),
+            ]),
         )
       : h("p", { class: "hint" }, "Пока ни одного."),
     h("h3", {}, "Справочник"),
