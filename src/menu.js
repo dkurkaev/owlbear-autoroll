@@ -101,6 +101,8 @@ async function run(make) {
     OBR.notification.show(e.message, "ERROR");
   } finally {
     st.busy = false;
+    // перечитать токены: пока шёл бросок, события об изменениях пропускались — иначе покажем старые ячейки
+    await load().catch(() => {});
     render();
   }
 }
@@ -126,7 +128,8 @@ function actionButton(actor, a) {
     "button",
     { class: `act ${left === 0 || noSlot ? "spent" : ""}`, title: a.note || "", disabled: st.busy, onclick: () => act(a.name) },
     h("b", {}, a.name, left != null ? h("small", {}, ` ${left}/${a.uses}`) : null),
-    h("small", {}, E.describeAction(a, actor.sheet)),
+    // круг заклинания уже в заголовке группы — в кнопке не повторяем
+    h("small", {}, E.describeAction(a, actor.sheet).replace(/ · \d ур\./, "")),
   );
 }
 
@@ -137,13 +140,12 @@ function slotDots(actor, lvl) {
   return h("span", { class: "dots", title: `осталось ячеек: ${left} из ${n}` }, "●".repeat(left) + "○".repeat(Math.max(0, n - left)));
 }
 
-function weaponsBlock(actor) {
+function weaponsView(actor) {
   const list = weaponsOf(actor.sheet);
-  if (!list.length) return [];
-  return [h("div", { class: "lvl" }, h("span", {}, "Оружие")), h("div", { class: "grid" }, list.map((a) => actionButton(actor, a)))];
+  return list.length ? h("div", { class: "grid" }, list.map((a) => actionButton(actor, a))) : h("p", { class: "empty" }, "Атак нет.");
 }
 
-function spellsBlock(actor) {
+function spellsView(actor) {
   const spells = spellsOf(actor.sheet);
   const out = [];
   if (actor.state.conc)
@@ -151,22 +153,20 @@ function spellsBlock(actor) {
       h(
         "div",
         { class: "row conc" },
-        h("span", {}, `◎ концентрация: ${actor.state.conc}`),
+        h("span", {}, `◎ ${actor.state.conc}`),
         h("button", { class: "mini", onclick: () => run(({ actor: a }) => stateEntry(a, `прекращает концентрацию на «${a.state.conc}»`, "◎", { ...a.state, conc: null })) }, "прервать"),
       ),
     );
-  if (!spells.length) {
-    const n = actor.sheet.lssSpells?.length || 0;
-    if (n) out.push(h("p", { class: "hint" }, `Заклинания: в LSS их ${n}, но в экспорт попадают только номера. Добавьте их в панели «Автоброски» → «${isGM() ? "Персонажи" : "Мой персонаж"}» → «Заклинания».`));
-    return out;
-  }
+  if (!spells.length) return [...out, h("p", { class: "empty" }, "Заклинаний нет.")];
   const levels = [...new Set(spells.map((a) => a.level || 0))].sort((a, b) => a - b);
   for (const lvl of levels) {
-    out.push(h("div", { class: "lvl" }, h("span", {}, lvl ? `Заклинания · ${lvl} круг` : "Заговоры"), lvl ? slotDots(actor, lvl) : null));
+    out.push(h("div", { class: "lvl" }, h("span", {}, lvl ? `${lvl} круг` : "Заговоры"), lvl ? slotDots(actor, lvl) : null));
     out.push(h("div", { class: "grid" }, spells.filter((a) => (a.level || 0) === lvl).map((a) => actionButton(actor, a))));
   }
   return out;
 }
+
+const TAB_KEY = "qf-menu-tab";
 
 function render() {
   const app = document.getElementById("menu");
@@ -179,7 +179,7 @@ function render() {
     h("option", { value: "" }, gm ? "— кто атакует —" : "— персонаж —"),
     actors.map((c) => h("option", { value: c.id, selected: c.id === actor?.id }, `${c.sheet.type === "npc" ? "👹" : "🧝"} ${c.name}`)),
   );
-  // ⇄: цель становится действующим (если вы ею управляете), действующий — целью.
+  // ⇄: цель становится атакующим (если вы ею управляете), атакующий — целью.
   const swapTo = targets.length === 1 && mine(targets[0]) ? targets[0] : null;
   const swap = h(
     "button",
@@ -196,25 +196,17 @@ function render() {
     },
     "⇄",
   );
-  const tgtText = targets.length
-    ? targets.map((t) => t.name).join(", ")
-    : actor
-      ? "без цели"
-      : "";
-  const head = h("div", { class: "row head" }, who, swap, h("span", { class: "tgt", title: tgtText }, targets.length ? `→ ${tgtText}` : tgtText));
+  const tgtText = targets.map((t) => t.name).join(", ");
+  const head = h("div", { class: "row head" }, who, swap);
+  const tgt = h("div", { class: "tgt", title: tgtText }, targets.length ? `→ ${tgtText}` : actor ? "без цели" : "");
 
   if (!actor) {
     app.replaceChildren(
       head,
-      h(
-        "p",
-        { class: "hint" },
-        gm
-          ? "Выберите, кто атакует, в списке выше или нажмите ⇄ — тогда атакует этот токен."
-          : "Ваш персонаж не на карте. Панель «Автоброски» → «Мой персонаж»: выделите свой токен и нажмите «На мой токен».",
-      ),
+      tgt,
+      h("p", { class: "hint" }, gm ? "Выберите, кто атакует, или нажмите ⇄." : "Ваш персонаж ещё не на карте — его ставит мастер."),
     );
-    return;
+    return fitHeight();
   }
 
   const seg = (m, label) => h("button", { class: `seg ${st.mode === m ? "on" : ""}`, onclick: () => ((st.mode = st.mode === m ? 0 : m), render()) }, label);
@@ -223,19 +215,44 @@ function render() {
       "label",
       { class: "rider", title: "добавится к следующему попаданию" },
       h("input", { type: "checkbox", checked: st.riders.has(i), onchange: (e) => (e.target.checked ? st.riders.add(i) : st.riders.delete(i)) }),
-      ` ${r.name} (+${r.damage})`,
+      ` ${r.name} +${r.damage}`,
     ),
   );
-  const body = [...weaponsBlock(actor), ...spellsBlock(actor)];
+  const nSpells = spellsOf(actor.sheet).length;
+  const tab = S.store.get(TAB_KEY, "weapons");
+  const tabBtn = (id, label) => h("button", { class: `tab ${tab === id ? "active" : ""}`, onclick: () => (S.store.set(TAB_KEY, id), render()) }, label);
 
   app.replaceChildren(
     ...[
       head,
-      h("div", { class: "segs" }, seg(-1, "Помеха"), seg(0, "Обычно"), seg(1, "Преимущество")),
+      tgt,
+      h("div", { class: "segs" }, seg(-1, "Помеха"), seg(0, "Обычно"), seg(1, "Преим.")),
       riders.length ? h("div", { class: "riders" }, riders) : null,
-      h("div", { class: "body" }, body.length ? body : h("p", { class: "hint" }, "В листе нет атак и заклинаний.")),
+      h("nav", { class: "tabs" }, tabBtn("weapons", "Оружие"), tabBtn("spells", nSpells ? `Заклинания · ${nSpells}` : "Заклинания")),
+      h("div", { class: "body" }, tab === "spells" ? spellsView(actor) : weaponsView(actor)),
     ].filter(Boolean),
   );
+  fitHeight();
+}
+
+/** Подогнать высоту окна в Owlbear под содержимое (без пустоты внизу и без лишней прокрутки). */
+let fitTimer = null;
+function fitHeight() {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => {
+    // Меряем без ограничения высоты и без прокрутки: полоса прокрутки отнимает ширину и меняет переносы.
+    const menu = document.getElementById("menu");
+    const body = menu.querySelector(".body");
+    menu.style.maxHeight = "none";
+    if (body) body.style.overflow = "visible";
+    const natural = Math.ceil(menu.getBoundingClientRect().height) + 1;
+    menu.style.maxHeight = "";
+    if (body) body.style.overflow = "";
+    const want = Math.max(S.MENU_MIN, Math.min(S.MENU_MAX, natural));
+    if (Math.abs(want - window.innerHeight) <= 2) return;
+    S.store.set(S.MENU_H_KEY, want);
+    OBR.contextMenu.create(S.menuConfig(want));
+  }, 30);
 }
 
 OBR.onReady(async () => {
@@ -249,9 +266,14 @@ OBR.onReady(async () => {
     await load();
     render();
   });
-  OBR.scene.items.onChange(async () => {
-    if (st.busy) return;
-    await load();
-    render();
+  // Сцена меняется часто (туман, Marked!, перетаскивание) — перечитываем не чаще раза в 120 мс.
+  let timer = null;
+  OBR.scene.items.onChange(() => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (st.busy) return;
+      await load();
+      render();
+    }, 120);
   });
 });

@@ -26,7 +26,7 @@ function h(tag, props = {}, ...kids) {
 const TAB_KEY = "qf-panel-tab";
 // Мастер хранит много листов (персонажи, монстры), игрок — только своего персонажа.
 // Ключи разные: один и тот же браузер может вести одну игру и играть в другой.
-const libKey = () => (ui.me.role === "GM" ? "qf-library" : "qf-my-character");
+const libKey = () => (ui.me.role === "GM" ? "qf-library" : S.MY_CHAR_KEY);
 const ui = {
   me: { id: "", name: "", role: "PLAYER" },
   sceneReady: false,
@@ -40,6 +40,8 @@ const ui = {
   msg: null, // { text, ok }
   confirmDel: null,
   monster: { name: "Гоблин", ac: 15, hp: 7, attack: 4, damage: "1d6+2 рубящий" },
+  party: [], // игроки в комнате (мастеру — чтобы ставить их персонажей на карту)
+  save: { ability: "dex", dc: 13 }, // групповой спасбросок монстров
 };
 const isGM = () => ui.me.role === "GM";
 
@@ -63,9 +65,9 @@ const saveLibrary = (lib) => S.store.set(libKey(), lib);
 const parsed = (raw) => S.sheetOf(raw);
 const typeOf = (raw) => parsed(raw).sheet?.type || (String(raw?.type || "").toLowerCase() === "npc" ? "npc" : "pc");
 
-/** Токены на карте с листом этого имени (которыми вы управляете). */
-function tokensOf(name) {
-  return [...ui.combatants.values()].filter((c) => c.item.metadata[S.K.sheet]?.name === name && mine(c));
+/** Токены на карте с листом этого имени (которыми вы управляете; owner — чьи именно). */
+function tokensOf(name, owner = null) {
+  return [...ui.combatants.values()].filter((c) => c.item.metadata[S.K.sheet]?.name === name && mine(c) && (!owner || c.owner === owner));
 }
 
 /** Сохранить лист в библиотеку и обновить его на всех ваших токенах (ХП и ячейки сохраняются). */
@@ -74,6 +76,7 @@ async function putSheet(raw, oldName = raw.name) {
   if (oldName !== raw.name) delete lib[oldName];
   lib[raw.name] = raw;
   saveLibrary(lib);
+  publishMine();
   const { sheet } = parsed(raw);
   const tokens = tokensOf(oldName);
   if (sheet && tokens.length) {
@@ -99,6 +102,12 @@ function adoptFromMap() {
   }
 }
 
+/** Игрок: показать своего персонажа мастеру (метаданные игрока в Owlbear). */
+function publishMine() {
+  if (isGM()) return;
+  OBR.player.setMetadata({ [S.PLAYER_CHAR]: myCharacter()?.raw || undefined }).catch(() => {});
+}
+
 /** Персонаж игрока — один на браузер. */
 function myCharacter() {
   const lib = library();
@@ -121,22 +130,20 @@ function withOldSpells(raw, prev) {
   return extra.length ? { ...raw, actions: [...(raw.actions || []), ...extra] } : raw;
 }
 
-async function bind(raw) {
+/** Поставить лист на выделенные токены. Только мастер; owner — игрок, чей это персонаж. */
+async function bind(raw, owner = ui.me.id) {
+  if (!isGM()) return;
   const { sheet, error } = parsed(raw);
   if (!sheet) return flash(error, false);
   const ids = selectedTokens();
-  if (!ids.length) return flash("Выделите на карте токен, к которому привязать лист.", false);
+  if (!ids.length) return flash("Выделите на карте токен.", false);
+  const forPlayer = owner !== ui.me.id;
+  if (forPlayer && ids.length > 1) return flash("Персонажа игрока ставьте на один токен.", false);
   const patches = {};
-  if (!isGM()) {
-    // Игрок ставит только своего персонажа и только на один свободный (или свой) токен.
-    if (sheet.type === "npc") return flash("Монстров на карту ставит мастер.", false);
-    if (ids.length > 1) return flash("Выделите один токен — своего персонажа.", false);
-    const prev = ui.combatants.get(ids[0]);
-    if (prev?.sheet && prev.owner !== ui.me.id) return flash(`Этот токен уже занят: «${prev.name}». Выделите свой токен.`, false);
-    // С прежнего токена персонаж снимается — у игрока он на карте один.
+  // У персонажа игрока токен один: с прежнего снимаем.
+  if (forPlayer)
     for (const c of ui.combatants.values())
-      if (c.owner === ui.me.id && c.id !== ids[0]) patches[c.id] = S.unbindPatch();
-  }
+      if (c.owner === owner && c.sheet?.type === "pc" && c.id !== ids[0]) patches[c.id] = S.unbindPatch();
   ids.forEach((id, i) => {
     const prev = ui.combatants.get(id);
     const keep = prev?.sheet?.name === sheet.name ? prev.state : null;
@@ -145,27 +152,36 @@ async function bind(raw) {
       sheet,
       state: E.freshState(sheet, keep),
       item: ui.itemsById.get(id),
-      owner: prev?.owner && keep ? prev.owner : ui.me.id,
+      owner,
       name: ids.length > 1 ? `${sheet.name} ${i + 1}` : sheet.name,
     });
   });
   await S.writeMeta(patches, ui.me);
-  if (sheet.type === "pc" || !isGM()) S.store.set(S.actorKey(), ids[0]);
+  if (!forPlayer && sheet.type === "pc") S.store.set(S.actorKey(), ids[0]);
   const n = ids.length;
   const word = n % 10 === 1 && n % 100 !== 11 ? "токен" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "токена" : "токенов";
-  flash(`«${sheet.name}» на карте: ${n} ${word}. Правый клик по цели — атаки и заклинания.`);
+  flash(`«${sheet.name}» на карте: ${n} ${word}.`);
 }
 
-async function unbind(name) {
+async function unbind(name, owner = null) {
   const patches = {};
-  for (const c of tokensOf(name)) patches[c.id] = S.unbindPatch();
+  for (const c of tokensOf(name, owner)) patches[c.id] = S.unbindPatch();
   await S.writeMeta(patches, ui.me);
-  flash(`«${name}» убран с токенов`);
+  flash(`«${name}» снят с карты`);
+}
+
+/** Щит: надеть/снять — КД в листе и в Stat Bubbles меняется на бонус щита. */
+async function toggleShield(raw) {
+  const sh = raw.shield;
+  const on = !sh.on;
+  const next = { ...raw, shield: { ...sh, on }, ac: raw.ac + (on ? sh.bonus : -sh.bonus) };
+  await putSheet(next);
+  flash(`Щит ${on ? "надет" : "снят"}: КД ${next.ac}`);
 }
 
 /** Отдых для токенов этого персонажа: короткий — умения «до короткого отдыха», долгий — всё. */
-async function rest(name, kind) {
-  const tokens = tokensOf(name).filter((c) => c.sheet);
+async function rest(name, kind, owner = null) {
+  const tokens = tokensOf(name, owner).filter((c) => c.sheet);
   for (const c of tokens) {
     const state = kind === "short" ? E.shortRestState(c.sheet, c.state) : E.restState(c.sheet);
     const title = kind === "short" ? "короткий отдых: умения «до короткого отдыха» восстановлены" : "долгий отдых: хиты, ячейки и умения восстановлены";
@@ -197,11 +213,12 @@ async function loadFile(file, expect) {
   } else if (!isGM()) {
     const raw = Array.isArray(json) ? json[0] : json;
     const { sheet, error } = parsed(raw);
+    ui.lss = null;
     if (!sheet) flash(error, false);
     else if (sheet.type === "npc") flash("Это лист монстра — монстров добавляет мастер.", false);
     else {
       setMine(raw);
-      flash(`Ваш персонаж: «${sheet.name}». Выделите свой токен и нажмите «На мой токен».`);
+      flash(`Ваш персонаж: «${sheet.name}». На карту его поставит мастер.`);
     }
   } else {
     const list = Array.isArray(json) ? json : [json];
@@ -229,7 +246,7 @@ function addLss(c) {
   } else {
     setMine(sheet);
     ui.lss = null;
-    flash([`Ваш персонаж: «${sheet.name}». Выделите свой токен и нажмите «На мой токен».`, ...warnings].join(" "), !warnings.length);
+    flash([`Ваш персонаж: «${sheet.name}». На карту его поставит мастер.`, ...warnings].join(" "), !warnings.length);
   }
 }
 
@@ -244,27 +261,35 @@ async function addExample(file) {
   render();
 }
 
-// ───────────────────────── мастеру ─────────────────────────
-/** Бросок инициативы — прямо в Initiative Tracker (и в журнал). */
+// ───────────────────────── мастеру: только монстры ─────────────────────────
+// Игроки бросают инициативу и спасброски сами — их персонажей эти кнопки не трогают.
+
+/** Монстры для мастерских бросков: выделенные, а если выделенных нет — все живые на карте. */
+function monstersFor({ allIfNone }) {
+  const sel = selectedTokens().map((id) => ui.combatants.get(id));
+  const skipped = sel.filter((c) => !c?.sheet || c.sheet.type !== "npc").length;
+  let list = sel.filter((c) => c?.sheet?.type === "npc");
+  if (!sel.length && allIfNone) list = [...ui.combatants.values()].filter((c) => c.sheet?.type === "npc" && c.state.hp.cur > 0);
+  return { list, skipped };
+}
+
+/** Инициатива монстров — счёт прямо в Initiative Tracker (и в журнал). */
 async function rollInitiative() {
-  const sel = selectedTokens().map((id) => ui.combatants.get(id)).filter((c) => c?.sheet);
-  const list = sel.length ? sel : [...ui.combatants.values()].filter((c) => c.sheet && (c.sheet.type === "pc" || c.state.hp.cur > 0));
-  if (!list.length) return OBR.notification.show("На сцене нет токенов с листами", "WARNING");
+  const { list, skipped } = monstersFor({ allIfNone: true });
+  if (!list.length) return flash(skipped ? "Среди выделенных нет монстров." : "На карте нет монстров с листами.", false);
   const order = E.rollInitiative(list);
   const patches = {};
-  for (const o of order) {
-    const prev = ui.itemsById.get(o.id)?.metadata?.[S.INIT];
-    patches[o.id] = { [S.INIT]: { count: String(o.init), active: prev?.active === true } };
-  }
+  for (const o of order) patches[o.id] = S.initPatch(ui.itemsById.get(o.id)?.metadata, o.init);
   await S.writeMeta(patches, ui.me);
   await S.publish(E.initiativeEntry(ui.me.name, order), ui.me);
-  flash(`Инициатива брошена для ${order.length} — смотрите Initiative Tracker`);
+  flash(`Инициатива монстров: ${order.map((o) => `${o.name} ${o.init}`).join(", ")}${skipped ? ` (не монстров пропущено: ${skipped})` : ""}`);
 }
 
 async function groupSave(ability, dc) {
-  const targets = selectedTokens().map((id) => ui.combatants.get(id) || S.bareTarget(ui.itemsById.get(id)));
-  if (!targets.length) return OBR.notification.show("Выделите токены на карте", "WARNING");
-  await S.commitResult(E.performGroupSave({ by: ui.me.name, targets, ability, dc }), ui.me);
+  const { list, skipped } = monstersFor({ allIfNone: false });
+  if (!list.length) return flash(skipped ? "Среди выделенных нет монстров — игроки бросают сами." : "Выделите монстров на карте.", false);
+  await S.commitResult(E.performGroupSave({ by: ui.me.name, targets: list, ability, dc }), ui.me);
+  flash(`Спасбросок ${E.ABILITY_RU[ability]} СЛ ${dc}: ${list.length} ${plural(list.length, "монстр", "монстра", "монстров")}${skipped ? ` (не монстров пропущено: ${skipped})` : ""}`);
 }
 
 // ───────────────────────── отрисовка ─────────────────────────
@@ -303,13 +328,21 @@ function render() {
 
 function selHint() {
   const n = selectedTokens().length;
-  if (!isGM()) return h("p", { class: "hint" }, n === 1 ? "Токен выделен." : "Выделите на карте свой токен и нажмите «На мой токен».");
-  return h("p", { class: "hint" }, n ? `Выделено на карте: ${n}` : "Выделите токен на карте, чтобы привязать к нему лист.");
+  return h("p", { class: "hint" }, n ? `Выделено на карте: ${n}` : "Выделите токен на карте, чтобы поставить на него лист.");
 }
 
-function card(name, raw) {
+const plural = (n, one, few, many) =>
+  n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many;
+
+/**
+ * Карточка листа. mode:
+ *  • "lib"    — лист мастера (монстр или свой персонаж): ставить, править, удалять;
+ *  • "player" — персонаж игрока у мастера: только ставить на карту и снимать;
+ *  • "mine"   — свой персонаж у игрока: заклинания, JSON, щит, отдых; на карту ставит мастер.
+ */
+function card({ name, raw, mode, owner = null, player = "" }) {
   const { sheet, error } = parsed(raw);
-  const onMap = tokensOf(name);
+  const onMap = tokensOf(name, owner);
   const n = selectedTokens().length;
   const spells = sheet ? sheet.actions.filter((a) => a.spell).length : 0;
   const lssN = sheet?.lssSpells?.length || 0;
@@ -321,36 +354,57 @@ function card(name, raw) {
         sheet.type === "pc" ? `заклинаний ${spells}${lssN && !spells ? ` (в LSS ${lssN})` : ""}` : `действий ${sheet.actions.length}`,
       ].filter(Boolean).join(" · ")
     : null;
+  const hpOf = (c) => `${c.state.hp.cur}/${c.state.hp.max}${c.state.hp.temp ? ` +${c.state.hp.temp}` : ""}`;
+  const tokensHp = onMap.filter((c) => c.state);
+  const hp =
+    tokensHp.length === 1
+      ? `❤ ${hpOf(tokensHp[0])}${tokensHp[0].state.hp.temp ? " врем." : ""} · КД ${tokensHp[0].sheet.ac}`
+      : tokensHp.length > 1
+        ? `❤ ${tokensHp.map((c) => `${c.name} ${hpOf(c)}`).join(" · ")}`
+        : "";
+  const status = onMap.length
+    ? h("span", { class: "onmap" }, onMap.length > 1 ? `на карте: ${onMap.length}` : "на карте")
+    : h("span", { class: "offmap" }, mode === "mine" ? "ещё не на карте" : "не на карте");
   const del = ui.confirmDel === name;
+  const btn = (label, onclick, cls = "", extra = {}) => h("button", { class: `mini ${cls}`, onclick, ...extra }, label);
+  const buttons = [];
+  if (mode !== "mine") {
+    const one = mode === "player";
+    buttons.push(
+      btn(one || n <= 1 ? "На выделенный" : `На выделенные (${n})`, async () => (await bind(raw, owner || ui.me.id), render()), "primary", {
+        disabled: !sheet || !n || (one && n > 1),
+        title: !n ? "сначала выделите токен на карте" : one && n > 1 ? "персонажа игрока — на один токен" : "",
+      }),
+    );
+  }
+  if (mode !== "player" && sheet?.type === "pc") buttons.push(btn("Заклинания", () => ((ui.view = { kind: "spells", name, q: "" }), render())));
+  if (mode !== "player") buttons.push(btn("JSON", () => ((ui.view = { kind: "edit", name, text: JSON.stringify(raw, null, 2) }), render())));
+  if (mode !== "mine" && onMap.length) buttons.push(btn("снять с карты", async () => (await unbind(name, owner), render())));
+  if (mode === "lib") buttons.push(btn(del ? "точно удалить?" : "🗑", () => (del ? removeFromLibrary(name) : (ui.confirmDel = name), render()), del ? "danger" : "", { title: "удалить из списка" }));
+
   return h(
     "div",
     { class: "card" },
-    h("div", { class: "top" }, h("span", { class: "nm" }, sheet?.type === "npc" ? "👹 " : "🧝 ", name), onMap.length ? h("span", { class: "onmap" }, `на карте: ${onMap.length}`) : null),
+    h("div", { class: "top" }, h("span", { class: "nm" }, sheet?.type === "npc" ? "👹 " : "🧝 ", name), status),
+    player ? h("div", { class: "who-plays" }, `игрок: ${player}`) : null,
     meta ? h("div", { class: "meta" }, meta) : h("div", { class: "err" }, error),
-    h(
-      "div",
-      { class: "btns" },
-      isGM()
-        ? h("button", { class: "mini primary", disabled: !n || !sheet, title: n ? "" : "сначала выделите токен на карте", onclick: async () => (await bind(raw), render()) }, n > 1 ? `На выделенные (${n})` : "На выделенный")
-        : h("button", { class: "mini primary", disabled: n !== 1 || !sheet, title: n === 1 ? "" : "выделите на карте один токен — своего персонажа", onclick: async () => (await bind(raw), render()) }, "На мой токен"),
-      sheet?.type === "pc" ? h("button", { class: "mini", onclick: () => ((ui.view = { kind: "spells", name, q: "" }), render()) }, "Заклинания") : null,
-      h("button", { class: "mini", onclick: () => ((ui.view = { kind: "edit", name, text: JSON.stringify(raw, null, 2) }), render()) }, "JSON"),
-      onMap.length ? h("button", { class: "mini", onclick: async () => (await unbind(name), render()) }, "снять с карты") : null,
-      isGM()
-        ? h(
-            "button",
-            { class: `mini ${del ? "danger" : ""}`, title: "удалить из списка", onclick: () => (del ? removeFromLibrary(name) : (ui.confirmDel = name), render()) },
-            del ? "точно удалить?" : "🗑",
-          )
-        : null,
-    ),
+    hp ? h("div", { class: "hpline" }, hp) : null,
+    sheet?.shield && mode !== "player"
+      ? h(
+          "label",
+          { class: "check" },
+          h("input", { type: "checkbox", checked: sheet.shield.on, onchange: async () => (await toggleShield(raw), render()) }),
+          ` Щит надет (+${sheet.shield.bonus} КД)`,
+        )
+      : null,
+    buttons.length ? h("div", { class: "btns" }, buttons) : null,
     onMap.length && sheet?.type === "pc"
       ? h(
           "div",
           { class: "btns rest" },
-          h("span", { class: "hint" }, "Отдых:"),
-          h("button", { class: "mini", onclick: async () => (await rest(name, "short"), render()) }, "☕ короткий"),
-          h("button", { class: "mini", onclick: async () => (await rest(name, "long"), render()) }, "🌙 долгий"),
+          h("span", { class: "lbl" }, "Отдых"),
+          btn("☕ короткий", async () => (await rest(name, "short", owner), render())),
+          btn("🌙 долгий", async () => (await rest(name, "long", owner), render())),
         )
       : null,
   );
@@ -361,41 +415,54 @@ function listOf(type) {
   return Object.keys(lib)
     .filter((n) => typeOf(lib[n]) === type)
     .sort((a, b) => a.localeCompare(b, "ru"))
-    .map((n) => card(n, lib[n]));
+    .map((n) => card({ name: n, raw: lib[n], mode: "lib" }));
 }
 
 function fileButton(label, expect) {
   return h("label", { class: "filebtn" }, label, h("input", { type: "file", accept: ".json,application/json", onchange: (e) => e.target.files[0] && loadFile(e.target.files[0], expect) }));
 }
 
+/** Мастер: персонажи игроков (из комнаты и уже стоящие на карте) и свои листы. */
 function viewPcs() {
-  const cards = listOf("pc");
+  const players = ui.party.filter((p) => p.role !== "GM");
+  const seen = new Set();
+  const playerCards = [];
+  for (const p of players) {
+    const raw = p.metadata?.[S.PLAYER_CHAR];
+    if (raw?.name) {
+      seen.add(`${p.id}/${raw.name}`);
+      playerCards.push(card({ name: raw.name, raw, mode: "player", owner: p.id, player: p.name }));
+    } else playerCards.push(h("div", { class: "card muted" }, h("span", { class: "nm" }, p.name), h("div", { class: "meta" }, "персонаж ещё не загружен")));
+  }
+  // Персонажи на карте, чьих игроков сейчас нет в комнате.
+  for (const c of ui.combatants.values()) {
+    if (c.sheet?.type !== "pc" || !c.owner || c.owner === ui.me.id || seen.has(`${c.owner}/${c.sheet.name}`)) continue;
+    seen.add(`${c.owner}/${c.sheet.name}`);
+    playerCards.push(card({ name: c.sheet.name, raw: c.item.metadata[S.K.sheet], mode: "player", owner: c.owner, player: "не в комнате" }));
+  }
+  const own = listOf("pc");
   const lss = ui.lss
     ? h(
         "div",
         { class: "picker" },
         h("div", { class: "row" }, h("b", { class: "grow" }, `В файле персонажей: ${ui.lss.length}`), h("button", { class: "mini", onclick: () => ((ui.lss = null), render()) }, "скрыть")),
-        h(
-          "div",
-          { class: "picks" },
-          ui.lss.map((c) =>
-            h("button", { class: "mini", onclick: () => (addLss(c), render()) }, c.name, h("small", {}, ` ${c.cls} ${c.level ?? ""}`)),
-          ),
-        ),
-        h("small", { class: "hint" }, "Нажмите на персонажа — он появится в списке ниже."),
+        h("div", { class: "picks" }, ui.lss.map((c) => h("button", { class: "mini", onclick: () => (addLss(c), render()) }, c.name, h("small", {}, ` ${c.cls} ${c.level ?? ""}`)))),
       )
     : null;
   return h(
     "div",
     {},
+    selHint(),
+    h("h3", {}, "Персонажи игроков"),
+    playerCards.length ? playerCards : h("p", { class: "hint" }, "Игроков в комнате нет. Когда игрок загрузит персонажа у себя в «Мой персонаж», он появится здесь."),
+    h("h3", {}, "Свои листы (союзники, заготовки)"),
     h("div", { class: "toolbar" }, fileButton("📂 Загрузить из Long Story Short", "pcs")),
     lss,
-    selHint(),
-    cards.length ? cards : h("div", { class: "empty" }, "Персонажей пока нет. Экспортируйте персонажа из LSS в JSON и загрузите файл."),
+    own,
   );
 }
 
-/** Игрок: один свой персонаж. */
+/** Игрок: один свой персонаж. На карту его ставит мастер. */
 function viewMine() {
   const mineNow = myCharacter();
   const picker = ui.lss
@@ -422,51 +489,70 @@ function viewMine() {
     "div",
     {},
     picker,
-    selHint(),
-    card(mineNow.name, mineNow.raw),
+    card({ name: mineNow.name, raw: mineNow.raw, mode: "mine", owner: ui.me.id }),
     picker ? null : h("div", { class: "toolbar" }, fileButton("📂 Другой персонаж / обновить из LSS", "pcs")),
   );
 }
 
 function viewMonsters() {
   const m = ui.monster;
-  const inp = (key, w, type = "text") =>
-    h("input", { style: `width:${w}`, type, value: String(m[key]), title: key, oninput: (e) => (m[key] = type === "number" ? parseInt(e.target.value, 10) || 0 : e.target.value) });
+  const field = (label, key, type = "text", cls = "") =>
+    h(
+      "label",
+      { class: `field ${cls}` },
+      h("span", {}, label),
+      h("input", { type, value: String(m[key]), oninput: (e) => (m[key] = type === "number" ? parseInt(e.target.value, 10) || 0 : e.target.value) }),
+    );
   const cards = listOf("npc");
-  let ability = "dex";
-  let dc = 13;
   return h(
     "div",
     {},
     h(
-      "details",
-      { class: "quick", open: !cards.length },
-      h("summary", {}, "Быстрый монстр"),
-      h("div", { class: "row wrap" }, inp("name", "120px"), "КД", inp("ac", "48px", "number"), "ХП", inp("hp", "54px", "number")),
-      h("div", { class: "row wrap" }, "атака +", inp("attack", "44px", "number"), "урон", inp("damage", "130px")),
-      h(
-        "button",
-        {
-          class: "mini primary",
-          onclick: async () => {
-            await putSheet({ name: m.name, type: "npc", ac: m.ac, hp: m.hp, actions: [{ name: "Атака", attack: m.attack, damage: m.damage }] });
-            flash(`«${m.name}» добавлен в список`);
-            render();
-          },
-        },
-        "Добавить в список",
-      ),
-    ),
-    h(
       "div",
-      { class: "toolbar" },
-      fileButton("📂 Загрузить JSON", "monsters"),
-      h("span", { class: "hint" }, "примеры:"),
-      [
-        ["goblin.json", "Гоблин"],
-        ["brown-bear.json", "Медведь"],
-        ["young-red-dragon.json", "Дракон"],
-      ].map(([f, label]) => h("button", { class: "mini", onclick: () => addExample(f) }, label)),
+      { class: "card add" },
+      h("div", { class: "tool-head" }, h("b", {}, "Добавить монстра")),
+      h(
+        "details",
+        { class: "quick", open: !cards.length },
+        h("summary", {}, "Быстрый: имя, КД, хиты, одна атака"),
+        h(
+          "div",
+          { class: "form" },
+          field("Имя", "name", "text", "wide"),
+          field("КД", "ac", "number"),
+          field("Хиты", "hp", "number"),
+          field("Атака +", "attack", "number"),
+          field("Урон", "damage", "text", "wide"),
+        ),
+        h(
+          "button",
+          {
+            class: "mini primary",
+            onclick: async () => {
+              const name = String(m.name || "").trim();
+              if (!name) flash("Укажите имя монстра.", false);
+              else if (library()[name]) flash(`«${name}» уже есть в списке — дайте быстрому монстру другое имя.`, false);
+              else {
+                await putSheet({ name, type: "npc", ac: m.ac, hp: m.hp, actions: [{ name: "Атака", attack: m.attack, damage: m.damage }] });
+                flash(`«${name}» добавлен в список`);
+              }
+              render();
+            },
+          },
+          "Добавить в список",
+        ),
+      ),
+      h("div", { class: "add-row" }, fileButton("📂 Загрузить JSON", "monsters")),
+      h(
+        "div",
+        { class: "add-row" },
+        h("span", { class: "hint" }, "Примеры:"),
+        [
+          ["goblin.json", "Гоблин"],
+          ["brown-bear.json", "Медведь"],
+          ["young-red-dragon.json", "Дракон"],
+        ].map(([f, label]) => h("button", { class: "mini", onclick: () => addExample(f) }, label)),
+      ),
     ),
     selHint(),
     cards.length ? cards : h("div", { class: "empty" }, "Монстров пока нет."),
@@ -474,16 +560,26 @@ function viewMonsters() {
       ? h(
           "section",
           { class: "gm" },
-          h("h3", {}, "Мастеру"),
-          h("div", { class: "row" }, h("button", { class: "mini", onclick: async () => (await rollInitiative(), render()) }, "🎲 Инициатива"), h("small", { class: "hint" }, "для выделенных или всех с листами — значения попадут в Initiative Tracker")),
+          h("h3", {}, "Мастеру · только монстры"),
           h(
             "div",
-            { class: "row" },
-            "Спасбросок",
-            h("select", { onchange: (e) => (ability = e.target.value) }, E.ABILITIES.map((ab) => h("option", { value: ab, selected: ab === ability }, E.ABILITY_RU_FULL[ab]))),
-            "СЛ",
-            h("input", { class: "num", type: "number", value: String(dc), oninput: (e) => (dc = parseInt(e.target.value, 10) || 10) }),
-            h("button", { class: "mini", onclick: () => groupSave(ability, dc) }, "выделенным"),
+            { class: "card tool" },
+            h("div", { class: "tool-head" }, h("b", {}, "Инициатива"), h("small", {}, "в Initiative Tracker")),
+            h("p", { class: "hint" }, "Выделенные монстры, а если не выделен ни один — все монстры на карте. Персонажей игроков не трогает."),
+            h("button", { class: "mini primary", onclick: async () => (await rollInitiative(), render()) }, "🎲 Бросить за монстров"),
+          ),
+          h(
+            "div",
+            { class: "card tool" },
+            h("div", { class: "tool-head" }, h("b", {}, "Спасбросок")),
+            h("p", { class: "hint" }, "Для выделенных монстров. Игроки бросают сами."),
+            h(
+              "div",
+              { class: "tool-row" },
+              h("select", { class: "grow", onchange: (e) => (ui.save.ability = e.target.value) }, E.ABILITIES.map((ab) => h("option", { value: ab, selected: ab === ui.save.ability }, E.ABILITY_RU_FULL[ab]))),
+              h("label", { class: "dc" }, "СЛ", h("input", { class: "num", type: "number", min: "1", value: String(ui.save.dc), oninput: (e) => (ui.save.dc = parseInt(e.target.value, 10) || 10) })),
+              h("button", { class: "mini primary", onclick: async () => (await groupSave(ui.save.ability, ui.save.dc), render()) }, "Бросить"),
+            ),
           ),
         )
       : null,
@@ -585,19 +681,27 @@ function viewSpells() {
     render();
   };
   const listBox = h("div", { class: "spells" });
-  const fill = () =>
-    listBox.replaceChildren(
-      ...searchSpells(v.q).map((sp) =>
+  const levelName = (l) => (l ? `${l} круг` : "Заговоры");
+  const fill = () => {
+    const found = searchSpells(v.q);
+    const rows = [];
+    let lvl = -1;
+    for (const sp of found) {
+      if (sp.level !== lvl) rows.push(h("div", { class: "spell-lvl" }, levelName((lvl = sp.level))));
+      const has = haveNames.has(sp.name.toLowerCase());
+      rows.push(
         h(
           "div",
           { class: "spell" },
-          h("span", {}, sp.name, h("small", {}, ` ${sp.level ? sp.level + " круг" : "заговор"}${sp.concentration ? " · конц." : ""}`)),
-          haveNames.has(sp.name.toLowerCase())
-            ? h("small", { class: "hint" }, "есть")
-            : h("button", { class: "mini", onclick: () => update([...(raw.actions || []), spellToAction(sp, sheet)]) }, "+"),
+          h("span", {}, sp.name, sp.concentration ? h("small", {}, " · конц.") : null),
+          has
+            ? h("span", { class: "has", title: "уже у персонажа" }, "✓")
+            : h("button", { class: "mini add", title: "добавить", onclick: () => update([...(raw.actions || []), spellToAction(sp, sheet)]) }, "+"),
         ),
-      ),
-    );
+      );
+    }
+    listBox.replaceChildren(...(rows.length ? rows : [h("div", { class: "spell muted" }, "Ничего не нашлось.")]));
+  };
   fill();
   const lssN = sheet?.lssSpells?.length || 0;
   return h(
@@ -619,8 +723,8 @@ function viewSpells() {
               h(
                 "div",
                 { class: "spell" },
-                h("span", {}, a.name, h("small", {}, ` ${a.level ? a.level + " круг" : "заговор"}`)),
-                h("button", { class: "mini", title: "убрать", onclick: () => update((raw.actions || []).filter((x) => x !== a)) }, "×"),
+                h("span", {}, a.name, h("small", {}, ` · ${a.level ? a.level + " круг" : "заговор"}`)),
+                h("button", { class: "mini add", title: "убрать", onclick: () => update((raw.actions || []).filter((x) => x !== a)) }, "×"),
               ),
             ),
         )
@@ -658,6 +762,12 @@ if (!OBR.isAvailable) {
     OBR.theme.onChange(S.applyTheme);
     OBR.broadcast.onMessage(S.CH_LOG, ({ data }) => addLog(data));
     ui.selection = (await OBR.player.getSelection()) || [];
+    // Игроки в комнате: мастер видит загруженных ими персонажей и ставит их на карту.
+    ui.party = (await OBR.party.getPlayers()) || [];
+    OBR.party.onChange((players) => {
+      ui.party = players || [];
+      if (isGM()) softRender();
+    });
     OBR.player.onChange((p) => {
       ui.selection = p.selection || [];
       ui.me.role = p.role;
@@ -673,9 +783,12 @@ if (!OBR.isAvailable) {
       render();
     };
     OBR.scene.onReadyChange(onScene);
+    // Сцена меняется часто (туман, Marked!, перетаскивание) — перерисовываем не чаще раза в 120 мс.
+    let renderTimer = null;
     OBR.scene.items.onChange((items) => {
       setItems(items);
-      softRender();
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(softRender, 120);
     });
     await onScene(await OBR.scene.isReady());
   });

@@ -16,6 +16,14 @@ export const K = {
 export const SB = "com.owlbear-rodeo-bubbles-extension/metadata";
 /** Initiative Tracker (Owlbear Rodeo): { count: string, active: boolean }. */
 export const INIT = "rodeo.owlbear.initiative-tracker/metadata";
+/** Персонаж игрока в его метаданных Owlbear — так мастер видит, кого ставить на карту. */
+export const PLAYER_CHAR = `${ID}/character`;
+
+/** Счёт инициативы для Initiative Tracker: формат { count: строка, active }; ход (active) не сбиваем. */
+export function initPatch(md, count) {
+  const prev = md?.[INIT];
+  return { [INIT]: { count: String(count), active: prev?.active === true } };
+}
 
 /** Поля, которые дополняются, а не заменяются целиком (чужие данные в них не трогаем). */
 const MERGE = new Set([SB]);
@@ -33,7 +41,11 @@ export function sheetOf(raw) {
   return cache.get(key);
 }
 
-export const isToken = (it) => it && it.type === "IMAGE" && ["CHARACTER", "MOUNT", "PROP"].includes(it.layer);
+/**
+ * Токен участника боя — картинка на слое персонажей или маунтов (как у Stat Bubbles).
+ * Слой предметов (PROP) не считаем: там факелы и костры со светом Dynamic Fog, а не существа.
+ */
+export const isToken = (it) => !!it && it.type === "IMAGE" && (it.layer === "CHARACTER" || it.layer === "MOUNT");
 
 /** Числа из Stat Bubbles (null — поле не задано). */
 export function bubbles(md) {
@@ -103,9 +115,11 @@ export const statePatch = (state) => ({ [K.state]: state, [SB]: hpPatch(state) }
 export function bindPatch({ raw, sheet, state, item, owner, name }) {
   const b = bubbles(item?.metadata);
   const hadHp = b && b.max > 0 && b.cur != null;
-  const cur = hadHp ? Math.min(b.cur, sheet.hp) : state.hp.cur;
+  // хиты: что уже было в Stat Bubbles → что было в LSS на момент экспорта → полные
+  const fromLss = sheet.start?.hp;
+  const cur = hadHp ? Math.min(b.cur, sheet.hp) : Number.isFinite(fromLss) ? Math.min(fromLss, sheet.hp) : state.hp.cur;
   const sb = { "max health": sheet.hp, health: cur, "armor class": sheet.ac };
-  if (b?.temp == null) sb["temporary health"] = 0;
+  if (b?.temp == null) sb["temporary health"] = sheet.start?.temp || 0;
   if (b?.hide == null) sb.hide = sheet.type === "npc";
   return {
     [K.sheet]: raw,
@@ -126,6 +140,22 @@ export const unbindPatch = () => ({
   [SB]: Object.fromEntries(SB_STATS.map((f) => [f, null])),
 });
 
+/** Токен с листом, у которого в Stat Bubbles нет хитов или КД (привязан старой версией) — дописать. */
+export function missingBubbles(item) {
+  const md = item?.metadata || {};
+  if (!md[K.sheet]) return null;
+  const { sheet } = sheetOf(md[K.sheet]);
+  if (!sheet) return null;
+  const b = bubbles(md);
+  if (b && b.max > 0 && b.ac > 0) return null;
+  const st = ensureState(sheet, md[K.state]);
+  const sb = {};
+  if (!(b?.max > 0)) Object.assign(sb, { "max health": sheet.hp, health: st.hp.cur, "temporary health": st.hp.temp || 0 });
+  if (!(b?.ac > 0)) sb["armor class"] = sheet.ac;
+  if (b?.hide == null) sb.hide = sheet.type === "npc";
+  return { [SB]: sb };
+}
+
 export function applyPatch(md, patch) {
   for (const [k, v] of Object.entries(patch)) {
     if (v === undefined || v === null) delete md[k];
@@ -142,23 +172,22 @@ export function applyPatch(md, patch) {
 /**
  * Что мастер принимает от игрока, который не может сам менять токен:
  *  • хиты/ячейки — у токенов с листом: это результаты атак и заклинаний;
- *  • привязку или снятие листа — только своего персонажа (не монстра) и только на свободный или свой токен.
+ *  • обновление листа своего персонажа (заклинания, щит) на токене, который мастер уже отдал игроку.
+ * Ставить на карту и снимать с неё — только мастер.
  */
 export function allowRelay(item, patch, from) {
   const keys = Object.keys(patch || {});
   const known = new Set([...Object.values(K), SB]);
   if (!keys.length || keys.some((k) => !known.has(k))) return false;
   const md = item.metadata || {};
-  const hpOnly = (sb) => sb == null || Object.keys(sb).every((f) => f === "health" || f === "temporary health");
-  if (keys.every((k) => k === K.state || k === SB) && hpOnly(patch[SB])) return !!md[K.sheet];
-  if (md[K.sheet] && md[K.owner] !== from) return false;
-  const sheet = patch[K.sheet];
-  if (sheet != null) {
-    if (patch[K.owner] !== from) return false;
-    const { sheet: parsed } = sheetOf(sheet);
+  const fields = (sb, ok) => sb == null || Object.entries(sb).every(([f, v]) => ok.includes(f) && v !== null);
+  if (keys.every((k) => k === K.state || k === SB) && fields(patch[SB], ["health", "temporary health"])) return !!md[K.sheet];
+  if (!md[K.sheet] || md[K.owner] !== from) return false;
+  if (keys.includes(K.name) || (keys.includes(K.owner) && patch[K.owner] !== from)) return false;
+  if (keys.includes(K.sheet)) {
+    if (patch[K.sheet] == null) return false;
+    const { sheet: parsed } = sheetOf(patch[K.sheet]);
     if (!parsed || parsed.type !== "pc") return false;
-  } else if (patch[SB] && !Object.values(patch[SB]).every((x) => x === null)) {
-    return false; // снять лист (и его хиты) можно, а переписывать поля Stat Bubbles — нет
   }
-  return true;
+  return fields(patch[SB], ["health", "temporary health", "max health", "armor class"]);
 }

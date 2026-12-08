@@ -9,7 +9,8 @@
     "dev": "node dev-server.mjs",
     "docs:screenshots": "node scripts/screenshots.mjs",
     "docs:pdf": "node scripts/readme-pdf.mjs",
-    "docs": "npm run docs:screenshots && npm run docs:pdf"
+    "docs": "npm run docs:screenshots && npm run docs:pdf",
+    "ui:audit": "node scripts/ui-audit.mjs"
   },
   "devDependencies": {
     "marked": "12.0.2",

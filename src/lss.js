@@ -148,12 +148,23 @@ export function lssToSheet(d, spellIds = []) {
     warnings.push(`КД не указан — поставил ${ac} (10 + ЛОВ)`);
   }
   ac += bonus("ac");
+  // Щит в LSS: vitality.shield = { mod: 2, value: true } — бонус и «надет».
+  const sh = vit.shield;
+  const shield = sh && (sh.value != null || sh.mod != null) ? { bonus: Number.isFinite(num(sh.mod)) && num(sh.mod) ? num(sh.mod) : 2, on: sh.value === true } : null;
+  if (shield?.on) ac += shield.bonus;
 
   let hp = calc(vit["hp-max"]?.value, vars);
   if (!(hp > 0)) {
     hp = 1;
     warnings.push("Максимум ХП не указан — поставил 1, поправьте");
   }
+
+  // Текущие и временные хиты — стартовые значения, когда персонажа ставят на карту.
+  const hpNow = num(vit["hp-current"]?.value);
+  const tempNow = num(vit["hp-temp"]?.value);
+  const start = {};
+  if (Number.isFinite(hpNow) && hpNow >= 0 && hpNow < hp) start.hp = hpNow;
+  if (tempNow > 0) start.temp = tempNow;
 
   const iv = calc(vit.initiative?.value, vars);
   const init = (Number.isFinite(iv) ? iv : mods.dex) + bonus("initiative");
@@ -180,6 +191,8 @@ export function lssToSheet(d, spellIds = []) {
     str: scores.str, dex: scores.dex, con: scores.con, int: scores.int, wis: scores.wis, cha: scores.cha,
     saves, skills,
   };
+  if (shield) sheet.shield = shield;
+  if (Object.keys(start).length) sheet.start = start;
   const spellAb = d?.spellsInfo?.base?.code;
   if (spellAb && ABILITIES.includes(spellAb)) {
     sheet.spellAbility = spellAb;

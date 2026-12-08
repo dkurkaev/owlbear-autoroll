@@ -16,7 +16,7 @@
       .bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
       .bar .role { padding: 3px 10px; border-radius: 999px; background: var(--chip); font-weight: 600; }
       #map {
-        position: relative; width: 1000px; height: 560px; border-radius: 12px; overflow: hidden;
+        position: relative; width: 1000px; height: 560px; border-radius: 12px; overflow: visible;
         background-color: #3b3428;
         background-image: linear-gradient(rgba(0,0,0,.28) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,.28) 1px, transparent 1px),
           radial-gradient(circle at 30% 40%, #4a4133, #2f2a21 75%);
@@ -34,11 +34,12 @@
       .tok .lab { position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; font-weight: 700;
         padding: 1px 7px; border-radius: 6px; color: #fff; }
       .tok .ini { position: absolute; top: -6px; right: -10px; min-width: 22px; padding: 1px 5px; border-radius: 999px; background: #bb99ff; color: #111; font-size: 12px; font-weight: 700; text-align: center; }
-      #ctx { position: absolute; display: none; width: 300px; border-radius: 12px; overflow: hidden; background: var(--bg);
-        box-shadow: 0 12px 36px rgba(0,0,0,.6); border: 1px solid var(--line); z-index: 5; }
-      #ctx .head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; color: var(--fg2); border-bottom: 1px solid var(--line); }
-      #ctx .head img { width: 14px; height: 14px; }
-      #ctx iframe { display: block; width: 300px; height: 430px; border: 0; background: var(--bg); }
+      /* окно правого клика — как в Owlbear: ширина ~255px, серая шапка, чёрный фон под встроенным окном */
+      #ctx { position: absolute; display: none; width: 255px; border-radius: 12px; overflow: hidden; background: #111;
+        box-shadow: 0 12px 36px rgba(0,0,0,.6); z-index: 5; }
+      #ctx .head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 15px; color: #fff; background: #3c3f4c; }
+      #ctx .head img { width: 20px; height: 20px; }
+      #ctx iframe { display: block; width: 255px; height: 300px; border: 0; background: transparent; }
       #toasts { width: 1000px; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
       #toasts div { padding: 7px 12px; border-radius: 10px; background: rgba(34,38,57,.96); color: #fff; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
       #toasts div.SUCCESS { border-left: 4px solid #3fa56b; }
@@ -112,14 +113,17 @@
             ctx.style.display = "block";
             // меню — справа от токена, если влезает, иначе слева; цель не закрываем
             const right = it.position.x + 50;
-            ctx.style.left = `${right + 300 <= 1000 ? right : it.position.x - 350}px`;
-            ctx.style.top = `${Math.max(8, Math.min(it.position.y - 40, 560 - 470))}px`;
+            ctx.style.left = `${right + 255 <= 1000 ? right : it.position.x - 305}px`;
+            ctx.style.top = `${Math.max(8, it.position.y - 40)}px`;
             ctx.querySelector("iframe").src = "/tests/menu-preview.html";
           };
           map.append(d);
         }
       }
       window.addEventListener("mock-change", draw);
+      // высота встроенного окна — из конфигурации меню (её задаёт само окно, как в Owlbear)
+      const applyMenuHeight = (cfg) => cfg?.embed?.height && (ctx.querySelector("iframe").style.height = `${cfg.embed.height}px`);
+      window.addEventListener("mock-menu", (e) => applyMenuHeight(e.detail));
       window.addEventListener("mock-toast", (e) => {
         const box = document.getElementById("toasts");
         const t = document.createElement("div");

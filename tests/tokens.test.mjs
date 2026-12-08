@@ -50,22 +50,33 @@ test("снятие листа убирает хиты и КД, но оставл
 test("что мастер принимает от игрока", () => {
   const goblin = token("g", { [T.K.sheet]: GOBLIN, [T.K.owner]: "gm", [T.SB]: { health: 7, "max health": 7 } });
   const free = token("f");
-  const st = { hp: { cur: 1, max: 7, temp: 0 }, slots: {}, uses: {}, conc: null, death: { s: 0, f: 0 } };
-  // урон по монстру — да
-  assert.ok(T.allowRelay(goblin, T.statePatch(st), "pl"));
-  // снять лист с чужого монстра — нет
-  assert.ok(!T.allowRelay(goblin, T.unbindPatch(), "pl"));
-  // переписать максимум хитов — нет
-  assert.ok(!T.allowRelay(goblin, { [T.SB]: { "max health": 99 } }, "pl"));
-  // поставить своего персонажа на свободный токен — да; монстра — нет; на чужое имя — нет
-  const h = E.parseSheet(HERO);
-  const bind = (raw, sheet, owner) => T.bindPatch({ raw, sheet, state: E.freshState(sheet), item: free, owner, name: raw.name });
-  assert.ok(T.allowRelay(free, bind(HERO, h, "pl"), "pl"));
-  assert.ok(!T.allowRelay(free, bind(GOBLIN, E.parseSheet(GOBLIN), "pl"), "pl"));
-  assert.ok(!T.allowRelay(free, bind(HERO, h, "other"), "pl"));
-  // снять своего персонажа (вместе с его хитами) — да; чужого монстра — нет (выше)
   const mine = token("m", { [T.K.sheet]: HERO, [T.K.owner]: "pl", [T.SB]: { health: 30, "max health": 38 } });
-  assert.ok(T.allowRelay(mine, T.unbindPatch(), "pl"));
-  // посторонние ключи — нет
+  const st = { hp: { cur: 1, max: 7, temp: 0 }, slots: {}, uses: {}, conc: null, death: { s: 0, f: 0 } };
+  const h = E.parseSheet(HERO);
+  // урон по монстру и по себе — да
+  assert.ok(T.allowRelay(goblin, T.statePatch(st), "pl"));
+  assert.ok(T.allowRelay(mine, T.statePatch(st), "pl"));
+  // ставить на карту и снимать — только мастер
+  assert.ok(!T.allowRelay(free, T.bindPatch({ raw: HERO, sheet: h, state: E.freshState(h), item: free, owner: "pl", name: "Тень" }), "pl"));
+  assert.ok(!T.allowRelay(mine, T.unbindPatch(), "pl"));
+  assert.ok(!T.allowRelay(goblin, T.unbindPatch(), "pl"));
+  // обновить свой лист (заклинания, щит → КД) — да; чужой — нет; подсунуть монстра — нет
+  const upd = { [T.K.sheet]: { ...HERO, ac: 18 }, [T.K.state]: E.freshState(h), [T.SB]: { "max health": 38, "armor class": 18 } };
+  assert.ok(T.allowRelay(mine, upd, "pl"));
+  assert.ok(!T.allowRelay(mine, upd, "other"));
+  assert.ok(!T.allowRelay(mine, { ...upd, [T.K.sheet]: GOBLIN }, "pl"));
+  // переписать максимум хитов у монстра или прятать его — нет; посторонние ключи — нет
+  assert.ok(!T.allowRelay(goblin, { [T.SB]: { "max health": 99 } }, "pl"));
+  assert.ok(!T.allowRelay(mine, { [T.SB]: { hide: true } }, "pl"));
   assert.ok(!T.allowRelay(goblin, { "some.other/ext": 1 }, "pl"));
+});
+
+test("старые токены без Stat Bubbles получают хиты и КД; стартовые хиты из LSS", () => {
+  const sheet = E.parseSheet({ ...HERO, start: { hp: 20, temp: 5 } });
+  const p = T.missingBubbles(token("h", { [T.K.sheet]: HERO, [T.K.state]: { hp: { cur: 30, max: 38, temp: 0 } } }));
+  assert.deepEqual(p[T.SB], { "max health": 38, health: 30, "temporary health": 0, "armor class": 16, hide: false });
+  assert.equal(T.missingBubbles(token("h", { [T.K.sheet]: HERO, [T.SB]: { "max health": 38, health: 1, "armor class": 16 } })), null);
+  const q = T.bindPatch({ raw: HERO, sheet, state: E.freshState(sheet), item: token("x"), owner: "pl", name: "Тень" });
+  assert.equal(q[T.SB].health, 20);
+  assert.equal(q[T.SB]["temporary health"], 5);
 });

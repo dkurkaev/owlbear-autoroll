@@ -45,6 +45,8 @@ export const SPELLS = [
   { name: "Метка охотника", en: "Hunter's Mark", level: 1, concentration: true, effect: "+1d6 урона при попадании по цели" },
   { name: "Усыпление", en: "Sleep", level: 1, roll: "5d8", effect: "столько хитов существ засыпает" },
   { name: "Щит", en: "Shield", level: 1, effect: "+5 к КД до начала вашего хода" },
+  { name: "Ложная жизнь", en: "False Life", level: 1, temp: "1d4+4", self: true },
+  { name: "Доспех Агатиса", en: "Armor of Agathys", level: 1, temp: "5", self: true, effect: "кто ударит вас в ближнем бою — 5 урона холодом" },
 
   // ── 2 круг ──
   { name: "Палящий луч", en: "Scorching Ray", level: 2, attack: "spell", damage: "2d6 огонь", count: 3 },
@@ -98,7 +100,7 @@ export function spellToAction(sp, sheet) {
   const scale = (s) => s.replace(/(\d*)\s*[dк](\d+)/, (_, n, sides) => `${(parseInt(n, 10) || 1) * tier}d${sides}`);
   const a = { name: sp.name, spell: true };
   if (sp.level) a.level = sp.level;
-  for (const k of ["attack", "save", "half", "effect", "concentration", "count", "roll"]) if (sp[k] != null) a[k] = sp[k];
+  for (const k of ["attack", "save", "half", "effect", "concentration", "count", "roll", "temp", "self"]) if (sp[k] != null) a[k] = sp[k];
   if (sp.damage) a.damage = sp.scale ? scale(fix(sp.damage)) : fix(sp.damage);
   if (sp.heal) a.heal = fix(sp.heal);
   if (sp.beams && tier > 1) a.count = tier;

@@ -8,6 +8,27 @@ export const CH_LOG = `${ID}/log`;
 export const CH_APPLY = `${ID}/apply`;
 export const LABEL_OF = `${ID}/label-of`;
 
+// ───────── окно атаки в правом клике ─────────
+// Owlbear не подгоняет высоту встроенного окна под содержимое — задаём её сами (как Stat Bubbles):
+// фоновый скрипт создаёт меню, а само окно пересоздаёт его со своей высотой, когда содержимое меняется.
+export const MENU_ID = `${ID}/menu`;
+export const MENU_MIN = 60;
+export const MENU_MAX = 520;
+export function menuConfig(height) {
+  return {
+    id: MENU_ID,
+    icons: [
+      {
+        icon: new URL("../icon.svg", import.meta.url).href,
+        label: "Автоброски",
+        filter: { every: [{ key: "layer", value: "CHARACTER" }] },
+      },
+    ],
+    embed: { url: new URL("../menu.html", import.meta.url).href, height: Math.round(Math.max(MENU_MIN, Math.min(MENU_MAX, height))) },
+  };
+}
+export const MENU_H_KEY = "qf-menu-height";
+
 // ───────── хранилище браузера (на случай, если оно недоступно — молча живём без него) ─────────
 export const store = {
   get(k, def = null) {
@@ -29,6 +50,8 @@ export const store = {
 export const logKey = () => `qf-log-${OBR.room.id}`;
 export const actorKey = () => `qf-actor-${OBR.room.id}-${OBR.player.id}`;
 export const NOTIFY_KEY = "qf-notify";
+/** Персонаж игрока в браузере ({ [имя]: лист }); у мастера библиотека — в "qf-library". */
+export const MY_CHAR_KEY = "qf-my-character";
 export const LOG_MAX = 80;
 
 // ───────── запись метаданных ─────────

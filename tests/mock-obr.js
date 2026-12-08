@@ -28,9 +28,14 @@ const DEFAULT = () => ({
 });
 
 let shared = load();
+// Игроки «в комнате»: у каждой вкладки свой, метаданные игрока видны остальным (как OBR.party).
+shared.players = shared.players || {};
+shared.players[ME.id] = { id: ME.id, connectionId: ME.id, name: ME.name, role: ROLE, metadata: shared.players[ME.id]?.metadata || {} };
+save();
 let local = [];
 let selection = [];
-const L = { player: [], items: [], meta: [], msg: new Map() };
+const L = { player: [], items: [], meta: [], msg: new Map(), party: [] };
+const partyList = () => Object.values(shared.players || {}).filter((p) => p.id !== ME.id).map((p) => clone({ ...p, selection: [], color: "#bb99ff", syncView: false }));
 const chan = new BroadcastChannel("mock-obr");
 const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 
@@ -67,6 +72,7 @@ window.addEventListener("storage", (e) => {
   const before = JSON.stringify(shared.sceneMeta);
   shared = load();
   emitItems();
+  L.party.forEach((cb) => cb(partyList()));
   if (JSON.stringify(shared.sceneMeta) !== before) emitMeta();
 });
 chan.onmessage = ({ data }) => deliver(data.ch, data.payload, "remote");
@@ -117,6 +123,17 @@ const OBR = {
       emitPlayer();
     },
     onChange: (cb) => (L.player.push(cb), () => {}),
+    getMetadata: async () => clone(shared.players[ME.id].metadata),
+    setMetadata: async (u) => {
+      shared = load();
+      const me = (shared.players = shared.players || {})[ME.id] || (shared.players[ME.id] = { id: ME.id, connectionId: ME.id, name: ME.name, role: ROLE, metadata: {} });
+      for (const [k, v] of Object.entries(u)) v === undefined ? delete me.metadata[k] : (me.metadata[k] = clone(v));
+      save();
+    },
+  },
+  party: {
+    getPlayers: async () => partyList(),
+    onChange: (cb) => (L.party.push(cb), () => {}),
   },
   scene: {
     isReady: async () => true,
@@ -169,7 +186,12 @@ const OBR = {
     },
   },
   contextMenu: {
-    create: async (cfg) => void menus.push(cfg),
+    // как в Owlbear: повторный create с тем же id заменяет меню (так меняют высоту окна)
+    create: async (cfg) => {
+      const i = menus.findIndex((m) => m.id === cfg.id);
+      i >= 0 ? (menus[i] = cfg) : menus.push(cfg);
+      window.dispatchEvent(new CustomEvent("mock-menu", { detail: cfg }));
+    },
     remove: async () => {},
   },
   notification: {

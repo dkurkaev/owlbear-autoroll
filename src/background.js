@@ -1,7 +1,9 @@
 // Фоновый скрипт: работает всё время, пока открыта комната (даже если панель закрыта).
 // 0) Добавляет в правый клик по токену окно атаки (menu.html).
 // 1) Принимает броски всех игроков: пишет в журнал и показывает всплывающее уведомление.
-// 2) У мастера — применяет изменения, которые игрок не может записать сам (нет прав на токен).
+// 2) У мастера — применяет изменения, которые игрок не может записать сам (нет прав на токен),
+//    и дописывает в Stat Bubbles хиты/КД токенам, привязанным старой версией.
+// 3) У игрока — показывает мастеру своего персонажа (метаданные игрока в Owlbear): ставит его на карту мастер.
 // Хиты над токенами рисует Stat Bubbles for D&D — мы пишем хиты в его поля и своих подписей не делаем.
 import OBR from "../vendor/obr-sdk.js";
 import { entrySummary } from "./engine.js";
@@ -9,21 +11,52 @@ import * as S from "./shared.js";
 
 let role = "PLAYER";
 
+/** Игрок: свой персонаж — в метаданные игрока, чтобы мастер видел его в панели. */
+async function publishCharacter() {
+  if (role === "GM") return;
+  const lib = S.store.get(S.MY_CHAR_KEY, {});
+  const raw = Object.values(lib)[0] || null;
+  try {
+    await OBR.player.setMetadata({ [S.PLAYER_CHAR]: raw || undefined });
+  } catch (e) {
+    console.warn("[Автоброски] не удалось показать персонажа мастеру:", e);
+  }
+}
+
+/** Мастер: токенам с листом без хитов/КД в Stat Bubbles — дописать (одним обновлением). */
+let filling = false;
+async function fillBubbles() {
+  if (role !== "GM" || filling) return;
+  filling = true;
+  try {
+    if (!(await OBR.scene.isReady())) return;
+    const items = await OBR.scene.items.getItems((i) => S.isToken(i) && !!i.metadata?.[S.K.sheet]);
+    const patches = {};
+    for (const it of items) {
+      const p = S.missingBubbles(it);
+      if (p) patches[it.id] = p;
+    }
+    const ids = Object.keys(patches);
+    if (ids.length) await OBR.scene.items.updateItems(ids, (drafts) => drafts.forEach((d) => S.applyPatch(d.metadata, patches[d.id])));
+  } catch (e) {
+    console.warn("[Автоброски] Stat Bubbles:", e);
+  } finally {
+    filling = false;
+  }
+}
+
 OBR.onReady(async () => {
   role = await OBR.player.getRole();
 
-  OBR.contextMenu.create({
-    id: `${S.ID}/menu`,
-    icons: [
-      {
-        icon: new URL("../icon.svg", import.meta.url).href,
-        label: "Автоброски",
-        filter: { every: [{ key: "layer", value: "CHARACTER" }] },
-      },
-    ],
-    embed: { url: new URL("../menu.html", import.meta.url).href, height: 430 },
+  // Высота окна — последняя, которую окно подобрало под себя (у каждого игрока своя).
+  OBR.contextMenu.create(S.menuConfig(S.store.get(S.MENU_H_KEY, 300)));
+  OBR.player.onChange((p) => {
+    if (p.role !== role) {
+      role = p.role;
+      publishCharacter();
+      fillBubbles();
+    }
   });
-  OBR.player.onChange((p) => (role = p.role));
 
   OBR.broadcast.onMessage(S.CH_LOG, async ({ data: entry }) => {
     if (!entry?.id) return;
@@ -62,4 +95,17 @@ OBR.onReady(async () => {
   };
   OBR.scene.onReadyChange((ready) => ready && dropOldLabels());
   dropOldLabels();
+
+  OBR.scene.onReadyChange((ready) => ready && fillBubbles());
+  // Сцена меняется часто (туман, Marked!, перетаскивание) — проверяем не чаще раза в 400 мс.
+  let fillTimer = null;
+  OBR.scene.items.onChange(() => {
+    clearTimeout(fillTimer);
+    fillTimer = setTimeout(fillBubbles, 400);
+  });
+  fillBubbles();
+
+  // Персонаж игрока хранится в браузере; панель меняет его — переопубликуем.
+  window.addEventListener("storage", (e) => e.key === S.MY_CHAR_KEY && publishCharacter());
+  publishCharacter();
 });

@@ -308,6 +308,9 @@ export function parseSheet(input) {
   const sheet = {
     name, type, ac, hp, prof, level: Number.isNaN(level) ? null : level,
     cls: raw.class ? String(raw.class) : "",
+    // Щит { bonus, on } — КД в листе уже с ним, если надет. start — хиты из LSS на момент экспорта.
+    shield: raw.shield && typeof raw.shield === "object" ? { bonus: num(raw.shield.bonus) || 2, on: !!raw.shield.on } : null,
+    start: raw.start && typeof raw.start === "object" ? { hp: num(raw.start.hp), temp: num(raw.start.temp) || 0 } : null,
     lssSpells: Array.isArray(raw.lssSpells) ? raw.lssSpells.map(String) : [],
     scores, mods, saves, skills, init,
     spellDC: Number.isNaN(spellDC) ? null : spellDC,
@@ -381,6 +384,11 @@ function parseAction(a, s) {
     act.healTerms = parseDice(a.heal);
     if (!act.healTerms.length) throw new Error(`не понимаю лечение «${a.heal}»`);
   }
+  if (a.temp != null && a.temp !== "") {
+    act.temp = String(a.temp);
+    act.tempTerms = parseDice(a.temp);
+    if (!act.tempTerms.length) throw new Error(`не понимаю временные хиты «${a.temp}»`);
+  }
   if (a.attack != null && a.attack !== "") {
     act.kind = "attack";
     const ak = lower(a.attack);
@@ -403,6 +411,8 @@ function parseAction(a, s) {
     act.half = a.half != null ? !!a.half : act.level >= 1;
   } else if (act.healTerms || act.poolHeal) {
     act.kind = "heal";
+  } else if (act.tempTerms) {
+    act.kind = "temp";
   } else if (act.rollTerms) {
     act.kind = "roll";
   } else if (act.terms) {
@@ -422,6 +432,7 @@ export function describeAction(act, sheet) {
   if (act.damage) bits.push(act.damage);
   if (act.heal) bits.push(`лечит ${act.heal}`);
   if (act.poolHeal) bits.push("лечит очками из запаса");
+  if (act.temp) bits.push(`врем. хиты ${act.temp}`);
   if (act.roll) bits.push(`бросок ${act.roll}`);
   if (act.kind === "note") bits.push(act.effect || (act.pool ? "потратить очки" : act.uses ? "отметить" : "объявить"));
   if (act.level) bits.push(`${act.level} ур.`);
@@ -571,7 +582,7 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
     if (!states.has(c.id)) states.set(c.id, clone(ensureState(c.sheet, c.state)));
     return states.get(c.id);
   };
-  const icon = act.kind === "heal" ? "💚" : act.level > 0 || act.kind === "save" ? "✨" : act.kind === "note" ? "📜" : act.kind === "roll" ? "🎲" : "⚔️";
+  const icon = act.kind === "heal" ? "💚" : act.kind === "temp" ? "🛡️" : act.level > 0 || act.kind === "save" ? "✨" : act.kind === "note" ? "📜" : act.kind === "roll" ? "🎲" : "⚔️";
   const entry = newEntry(actor, act.name, icon);
   const run = {
     rng, entry, actor, st,
@@ -638,6 +649,7 @@ function execute(run, act, targets, mode) {
   if (act.kind === "attack") return doAttack(run, act, tgts, mode);
   if (act.kind === "save") return doSave(run, act, tgts);
   if (act.kind === "heal") return doHeal(run, act, act.self || !targets.length ? [actor] : targets);
+  if (act.kind === "temp") return doTemp(run, act, act.self || !targets.length ? [actor] : targets);
   if (act.kind === "damage") {
     const dmg = rollTerms(act.terms, { rng });
     if (!tgts.length) entry.lines.push({ pub: `урон ${fmtGroups(dmg.groups)}`, detail: dmg.text, open: true });
@@ -760,6 +772,27 @@ function doSave(run, act, tgts) {
     }
   }
   if (dmg && act.effect) entry.lines.push({ pub: `при провале: ${act.effect}`, open: true });
+}
+
+/** Временные хиты не складываются: остаётся большее из старых и новых. */
+function doTemp(run, act, tgts) {
+  const { entry, rng } = run;
+  const r = rollTerms(act.tempTerms, { rng });
+  for (const t of tgts) {
+    if (!t.sheet) {
+      entry.lines.push({ pub: `${t.name}: ${r.total} врем. хитов (нет листа — не применено)`, detail: r.text, open: true });
+      continue;
+    }
+    const s = run.st(t);
+    const before = s.hp.temp || 0;
+    s.hp.temp = Math.max(before, r.total);
+    entry.lines.push({
+      pub: `${t.name}: ${r.total} временных хитов${before >= r.total ? ` (уже было ${before} — остаются они)` : ""}`,
+      detail: r.text,
+      open: true,
+    });
+  }
+  if (act.effect) entry.lines.push({ pub: act.effect, open: true });
 }
 
 function doHeal(run, act, tgts) {

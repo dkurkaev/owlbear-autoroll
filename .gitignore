@@ -20,9 +20,10 @@ Thumbs.db
 .vscode/
 *.swp
 
-# Claude Code: личные настройки не коммитим, конфиг предпросмотра (launch.json) — общий
+# Claude Code: личные настройки не коммитим; конфиг предпросмотра (launch.json) и скиллы проекта — общие
 .claude/*
 !.claude/launch.json
+!.claude/skills/
 
 # Экспорты персонажей из Long Story Short с реальными данными — держите вне репозитория
 lss-export*.json
