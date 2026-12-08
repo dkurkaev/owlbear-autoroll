@@ -33,6 +33,7 @@
         padding: 1px 7px; border-radius: 6px; background: rgba(20,20,28,.8); color: #fff; }
       .tok .lab { position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; font-weight: 700;
         padding: 1px 7px; border-radius: 6px; color: #fff; }
+      .tok .ini { position: absolute; top: -6px; right: -10px; min-width: 22px; padding: 1px 5px; border-radius: 999px; background: #bb99ff; color: #111; font-size: 12px; font-weight: 700; text-align: center; }
       #ctx { position: absolute; display: none; width: 300px; border-radius: 12px; overflow: hidden; background: var(--bg);
         box-shadow: 0 12px 36px rgba(0,0,0,.6); border: 1px solid var(--line); z-index: 5; }
       #ctx .head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; color: var(--fg2); border-bottom: 1px solid var(--line); }
@@ -84,12 +85,21 @@
           nm.className = "nm";
           nm.textContent = it.metadata["dnd-autoroll/name"] || it.name;
           d.append(nm);
-          const lab = mockState.local.find((l) => l.metadata["dnd-autoroll/label-of"] === it.id);
-          if (lab) {
+          // Упрощённые «пузыри» Stat Bubbles: хиты и КД (скрытые от игроков — только мастеру).
+          const sb = it.metadata["com.owlbear-rodeo-bubbles-extension/metadata"];
+          if (sb && sb["max health"] > 0 && (mockState.ROLE === "GM" || !sb.hide)) {
             const s = document.createElement("span");
             s.className = "lab";
-            s.style.background = lab.style.backgroundColor;
-            s.textContent = lab.text.plainText;
+            const pct = sb.health / sb["max health"];
+            s.style.background = sb.health <= 0 ? "#7f1d1d" : pct <= 0.5 ? "#9a5b00" : "#1f6f3f";
+            s.textContent = `${sb.health}/${sb["max health"]}${sb["temporary health"] ? ` +${sb["temporary health"]}` : ""}${sb["armor class"] ? ` · КД ${sb["armor class"]}` : ""}${sb.hide ? " 🔒" : ""}`;
+            d.append(s);
+          }
+          const ini = it.metadata["rodeo.owlbear.initiative-tracker/metadata"];
+          if (ini) {
+            const s = document.createElement("span");
+            s.className = "ini";
+            s.textContent = ini.count;
             d.append(s);
           }
           d.onclick = (e) => {

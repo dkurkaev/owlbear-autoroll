@@ -86,6 +86,7 @@ small { color: var(--fg2); }
 .card .onmap { font-size: 11px; color: var(--ok); white-space: nowrap; }
 .card .meta { margin: 2px 0 7px; font-size: 12px; color: var(--fg2); }
 .card .btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.card .btns.rest { align-items: center; margin-top: 6px; }
 .card button:disabled { opacity: 0.45; cursor: default; }
 .picker { margin: 0 0 8px; padding: 8px; border: 1px dashed var(--accent); border-radius: 10px; }
 .picks { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; max-height: 180px; overflow-y: auto; }
@@ -126,29 +127,16 @@ html:has(.menu-body), .menu-body { height: 100%; background: transparent; }
 #menu .swap { padding: 2px 7px; font-size: 13px; }
 #menu .swap:disabled { opacity: 0.35; cursor: default; }
 #menu .tgt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-#menu .sub { justify-content: space-between; }
-#menu .hpline { white-space: nowrap; color: var(--fg2); }
-#menu .segs { flex: 1; max-width: 165px; margin: 0; }
+#menu .segs { margin: 0; }
 #menu .seg { padding: 2px 3px; font-size: 11px; }
-#menu .tabs { display: flex; border-bottom: 1px solid var(--line); }
-#menu .tab { padding: 4px 2px; font-size: 12px; }
 #menu .body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-bottom: 2px; }
 #menu .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 #menu .act { min-height: 0; padding: 4px 6px; gap: 1px; }
 #menu .act b { font-size: 12px; }
 #menu .act > small { font-size: 10.5px; line-height: 1.25; }
 #menu .riders { margin: 0; }
-#menu .pool { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; }
-#menu .pool.spent { opacity: 0.5; }
-#menu .pool-name { flex: 1; min-width: 0; }
-#menu .pool-n { width: 46px; padding: 2px 4px; text-align: center; }
 #menu .lvl { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; font-size: 11px; color: var(--fg2); text-transform: uppercase; letter-spacing: 0.05em; }
 #menu .dots { letter-spacing: 1px; color: var(--fg); text-transform: none; }
-#menu .lbl { font-size: 11px; color: var(--fg2); margin-top: 2px; }
-#menu .abs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
-#menu .ab { display: flex; flex-direction: column; align-items: center; padding: 3px 0; font-size: 11px; }
-#menu .ab small { font-size: 10px; }
-#menu .grow { flex: 1; min-width: 0; }
 #menu .conc { padding: 3px 6px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 18%, transparent); justify-content: space-between; }
 #menu .hint { margin: 4px 0; }
 #menu .result { flex: none; max-height: 96px; overflow-y: auto; padding: 5px 7px; border-radius: 6px; background: var(--chip); font-size: 11px; line-height: 1.35; }

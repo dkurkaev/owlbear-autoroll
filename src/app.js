@@ -24,7 +24,9 @@ function h(tag, props = {}, ...kids) {
 
 // ───────────────────────── состояние ─────────────────────────
 const TAB_KEY = "qf-panel-tab";
-const LIB_KEY = "qf-library";
+// Мастер хранит много листов (персонажи, монстры), игрок — только своего персонажа.
+// Ключи разные: один и тот же браузер может вести одну игру и играть в другой.
+const libKey = () => (ui.me.role === "GM" ? "qf-library" : "qf-my-character");
 const ui = {
   me: { id: "", name: "", role: "PLAYER" },
   sceneReady: false,
@@ -56,8 +58,8 @@ const flash = (text, ok = true) => (ui.msg = { text, ok });
 
 // ───────────────────────── библиотека листов ─────────────────────────
 // Хранится в браузере: персонажи игрока и монстры мастера. На карте лист живёт в самом токене.
-const library = () => S.store.get(LIB_KEY, {});
-const saveLibrary = (lib) => S.store.set(LIB_KEY, lib);
+const library = () => S.store.get(libKey(), {});
+const saveLibrary = (lib) => S.store.set(libKey(), lib);
 const parsed = (raw) => S.sheetOf(raw);
 const typeOf = (raw) => parsed(raw).sheet?.type || (String(raw?.type || "").toLowerCase() === "npc" ? "npc" : "pc");
 
@@ -76,7 +78,8 @@ async function putSheet(raw, oldName = raw.name) {
   const tokens = tokensOf(oldName);
   if (sheet && tokens.length) {
     const patches = {};
-    for (const c of tokens) patches[c.id] = { [S.K.sheet]: raw, [S.K.state]: E.freshState(sheet, c.state) };
+    // Максимум хитов и КД из листа — в Stat Bubbles; текущие хиты не трогаем.
+    for (const c of tokens) patches[c.id] = { [S.K.sheet]: raw, [S.K.state]: E.freshState(sheet, c.state), [S.SB]: { "max health": sheet.hp, "armor class": sheet.ac } };
     await S.writeMeta(patches, ui.me);
   }
   return tokens.length;
@@ -88,11 +91,34 @@ function adoptFromMap() {
   let added = 0;
   for (const c of ui.combatants.values()) {
     const raw = c.item.metadata[S.K.sheet];
-    if (!raw?.name || lib[raw.name] || !mine(c) || (!isGM() && c.sheet?.type === "npc")) continue;
+    if (!raw?.name || lib[raw.name] || !mine(c)) continue;
+    if (!isGM() && (c.sheet?.type === "npc" || myCharacter())) continue; // у игрока — только свой персонаж
     lib[raw.name] = raw;
+    saveLibrary(lib);
     added++;
   }
-  if (added) saveLibrary(lib);
+}
+
+/** Персонаж игрока — один на браузер. */
+function myCharacter() {
+  const lib = library();
+  const name = Object.keys(lib).find((n) => typeOf(lib[n]) === "pc");
+  return name ? { name, raw: lib[name] } : null;
+}
+
+/** Игрок выбрал персонажа: он заменяет прежнего (заклинания, добавленные вручную, переносим). */
+function setMine(raw) {
+  const prev = library()[raw.name];
+  saveLibrary({});
+  putSheet(withOldSpells(raw, prev));
+}
+
+/** Заклинания, добавленные из справочника, не теряются при повторной загрузке из LSS. */
+function withOldSpells(raw, prev) {
+  if (!prev?.actions) return raw;
+  const names = new Set((raw.actions || []).map((a) => a.name.toLowerCase()));
+  const extra = prev.actions.filter((a) => (a.spell || a.level >= 1) && !names.has(a.name.toLowerCase()));
+  return extra.length ? { ...raw, actions: [...(raw.actions || []), ...extra] } : raw;
 }
 
 async function bind(raw) {
@@ -101,15 +127,27 @@ async function bind(raw) {
   const ids = selectedTokens();
   if (!ids.length) return flash("Выделите на карте токен, к которому привязать лист.", false);
   const patches = {};
+  if (!isGM()) {
+    // Игрок ставит только своего персонажа и только на один свободный (или свой) токен.
+    if (sheet.type === "npc") return flash("Монстров на карту ставит мастер.", false);
+    if (ids.length > 1) return flash("Выделите один токен — своего персонажа.", false);
+    const prev = ui.combatants.get(ids[0]);
+    if (prev?.sheet && prev.owner !== ui.me.id) return flash(`Этот токен уже занят: «${prev.name}». Выделите свой токен.`, false);
+    // С прежнего токена персонаж снимается — у игрока он на карте один.
+    for (const c of ui.combatants.values())
+      if (c.owner === ui.me.id && c.id !== ids[0]) patches[c.id] = S.unbindPatch();
+  }
   ids.forEach((id, i) => {
     const prev = ui.combatants.get(id);
     const keep = prev?.sheet?.name === sheet.name ? prev.state : null;
-    patches[id] = {
-      [S.K.sheet]: raw,
-      [S.K.state]: E.freshState(sheet, keep),
-      [S.K.owner]: prev?.owner && keep ? prev.owner : ui.me.id,
-      [S.K.name]: ids.length > 1 ? `${sheet.name} ${i + 1}` : sheet.name,
-    };
+    patches[id] = S.bindPatch({
+      raw,
+      sheet,
+      state: E.freshState(sheet, keep),
+      item: ui.itemsById.get(id),
+      owner: prev?.owner && keep ? prev.owner : ui.me.id,
+      name: ids.length > 1 ? `${sheet.name} ${i + 1}` : sheet.name,
+    });
   });
   await S.writeMeta(patches, ui.me);
   if (sheet.type === "pc" || !isGM()) S.store.set(S.actorKey(), ids[0]);
@@ -120,9 +158,20 @@ async function bind(raw) {
 
 async function unbind(name) {
   const patches = {};
-  for (const c of tokensOf(name)) patches[c.id] = { [S.K.sheet]: null, [S.K.state]: null, [S.K.owner]: null, [S.K.name]: null };
+  for (const c of tokensOf(name)) patches[c.id] = S.unbindPatch();
   await S.writeMeta(patches, ui.me);
   flash(`«${name}» убран с токенов`);
+}
+
+/** Отдых для токенов этого персонажа: короткий — умения «до короткого отдыха», долгий — всё. */
+async function rest(name, kind) {
+  const tokens = tokensOf(name).filter((c) => c.sheet);
+  for (const c of tokens) {
+    const state = kind === "short" ? E.shortRestState(c.sheet, c.state) : E.restState(c.sheet);
+    const title = kind === "short" ? "короткий отдых: умения «до короткого отдыха» восстановлены" : "долгий отдых: хиты, ячейки и умения восстановлены";
+    await S.commitResult({ entry: { id: E.uid(), ts: Date.now(), actor: c.name, actorId: c.id, title, icon: kind === "short" ? "☕" : "🌙", lines: [], warns: [] }, states: { [c.id]: state } }, ui.me);
+  }
+  flash(kind === "short" ? `«${name}»: короткий отдых` : `«${name}»: долгий отдых — хиты и ячейки восстановлены`);
 }
 
 function removeFromLibrary(name) {
@@ -145,6 +194,15 @@ async function loadFile(file, expect) {
     ui.lss = lssCharacters(json);
     ui.tab = "pcs";
     if (ui.lss.length === 1) addLss(ui.lss[0]);
+  } else if (!isGM()) {
+    const raw = Array.isArray(json) ? json[0] : json;
+    const { sheet, error } = parsed(raw);
+    if (!sheet) flash(error, false);
+    else if (sheet.type === "npc") flash("Это лист монстра — монстров добавляет мастер.", false);
+    else {
+      setMine(raw);
+      flash(`Ваш персонаж: «${sheet.name}». Выделите свой токен и нажмите «На мой токен».`);
+    }
   } else {
     const list = Array.isArray(json) ? json : [json];
     let n = 0;
@@ -165,11 +223,14 @@ async function loadFile(file, expect) {
 
 function addLss(c) {
   const { sheet, warnings } = lssToSheet(c.data, c.spellIds);
-  putSheet(sheet);
-  flash(
-    [`«${sheet.name}» добавлен.`, ...warnings].join(" "),
-    !warnings.length,
-  );
+  if (isGM()) {
+    putSheet(withOldSpells(sheet, library()[sheet.name]));
+    flash([`«${sheet.name}» добавлен.`, ...warnings].join(" "), !warnings.length);
+  } else {
+    setMine(sheet);
+    ui.lss = null;
+    flash([`Ваш персонаж: «${sheet.name}». Выделите свой токен и нажмите «На мой токен».`, ...warnings].join(" "), !warnings.length);
+  }
 }
 
 async function addExample(file) {
@@ -184,11 +245,20 @@ async function addExample(file) {
 }
 
 // ───────────────────────── мастеру ─────────────────────────
+/** Бросок инициативы — прямо в Initiative Tracker (и в журнал). */
 async function rollInitiative() {
   const sel = selectedTokens().map((id) => ui.combatants.get(id)).filter((c) => c?.sheet);
   const list = sel.length ? sel : [...ui.combatants.values()].filter((c) => c.sheet && (c.sheet.type === "pc" || c.state.hp.cur > 0));
   if (!list.length) return OBR.notification.show("На сцене нет токенов с листами", "WARNING");
-  await S.publish(E.initiativeEntry(ui.me.name, E.rollInitiative(list)), ui.me);
+  const order = E.rollInitiative(list);
+  const patches = {};
+  for (const o of order) {
+    const prev = ui.itemsById.get(o.id)?.metadata?.[S.INIT];
+    patches[o.id] = { [S.INIT]: { count: String(o.init), active: prev?.active === true } };
+  }
+  await S.writeMeta(patches, ui.me);
+  await S.publish(E.initiativeEntry(ui.me.name, order), ui.me);
+  flash(`Инициатива брошена для ${order.length} — смотрите Initiative Tracker`);
 }
 
 async function groupSave(ability, dc) {
@@ -205,11 +275,17 @@ function render() {
   if (!ui.sceneReady) return r.replaceChildren(h("div", { class: "empty" }, "Откройте сцену, чтобы начать."));
   if (ui.view?.kind === "edit") return r.replaceChildren(viewEditor());
   if (ui.view?.kind === "spells") return r.replaceChildren(viewSpells());
-  const tabs = [
-    ["pcs", "Персонажи"],
-    ["monsters", "Монстры"],
-    ["log", "Журнал"],
-  ];
+  const tabs = isGM()
+    ? [
+        ["pcs", "Персонажи"],
+        ["monsters", "Монстры"],
+        ["log", "Журнал"],
+      ]
+    : [
+        ["pcs", "Мой персонаж"],
+        ["log", "Журнал"],
+      ];
+  if (!tabs.some(([id]) => id === ui.tab)) ui.tab = "pcs";
   r.replaceChildren(
     ...[
     h(
@@ -220,13 +296,14 @@ function render() {
       ),
     ),
     ui.msg ? h("div", { class: `flash ${ui.msg.ok ? "ok" : "bad"}` }, ui.msg.text, h("button", { class: "x", onclick: () => ((ui.msg = null), render()) }, "×")) : null,
-    { pcs: viewPcs, monsters: viewMonsters, log: viewLog }[ui.tab]?.() || viewPcs(),
+    { pcs: isGM() ? viewPcs : viewMine, monsters: viewMonsters, log: viewLog }[ui.tab]?.() || viewPcs(),
     ].filter(Boolean),
   );
 }
 
 function selHint() {
   const n = selectedTokens().length;
+  if (!isGM()) return h("p", { class: "hint" }, n === 1 ? "Токен выделен." : "Выделите на карте свой токен и нажмите «На мой токен».");
   return h("p", { class: "hint" }, n ? `Выделено на карте: ${n}` : "Выделите токен на карте, чтобы привязать к нему лист.");
 }
 
@@ -253,16 +330,29 @@ function card(name, raw) {
     h(
       "div",
       { class: "btns" },
-      h("button", { class: "mini primary", disabled: !n || !sheet, title: n ? "" : "сначала выделите токен на карте", onclick: async () => (await bind(raw), render()) }, n > 1 ? `На выделенные (${n})` : "На выделенный"),
+      isGM()
+        ? h("button", { class: "mini primary", disabled: !n || !sheet, title: n ? "" : "сначала выделите токен на карте", onclick: async () => (await bind(raw), render()) }, n > 1 ? `На выделенные (${n})` : "На выделенный")
+        : h("button", { class: "mini primary", disabled: n !== 1 || !sheet, title: n === 1 ? "" : "выделите на карте один токен — своего персонажа", onclick: async () => (await bind(raw), render()) }, "На мой токен"),
       sheet?.type === "pc" ? h("button", { class: "mini", onclick: () => ((ui.view = { kind: "spells", name, q: "" }), render()) }, "Заклинания") : null,
       h("button", { class: "mini", onclick: () => ((ui.view = { kind: "edit", name, text: JSON.stringify(raw, null, 2) }), render()) }, "JSON"),
       onMap.length ? h("button", { class: "mini", onclick: async () => (await unbind(name), render()) }, "снять с карты") : null,
-      h(
-        "button",
-        { class: `mini ${del ? "danger" : ""}`, title: "удалить из списка", onclick: () => (del ? removeFromLibrary(name) : (ui.confirmDel = name), render()) },
-        del ? "точно удалить?" : "🗑",
-      ),
+      isGM()
+        ? h(
+            "button",
+            { class: `mini ${del ? "danger" : ""}`, title: "удалить из списка", onclick: () => (del ? removeFromLibrary(name) : (ui.confirmDel = name), render()) },
+            del ? "точно удалить?" : "🗑",
+          )
+        : null,
     ),
+    onMap.length && sheet?.type === "pc"
+      ? h(
+          "div",
+          { class: "btns rest" },
+          h("span", { class: "hint" }, "Отдых:"),
+          h("button", { class: "mini", onclick: async () => (await rest(name, "short"), render()) }, "☕ короткий"),
+          h("button", { class: "mini", onclick: async () => (await rest(name, "long"), render()) }, "🌙 долгий"),
+        )
+      : null,
   );
 }
 
@@ -302,6 +392,39 @@ function viewPcs() {
     lss,
     selHint(),
     cards.length ? cards : h("div", { class: "empty" }, "Персонажей пока нет. Экспортируйте персонажа из LSS в JSON и загрузите файл."),
+  );
+}
+
+/** Игрок: один свой персонаж. */
+function viewMine() {
+  const mineNow = myCharacter();
+  const picker = ui.lss
+    ? h(
+        "div",
+        { class: "picker" },
+        h("div", { class: "row" }, h("b", { class: "grow" }, "Кто ваш персонаж?"), mineNow ? h("button", { class: "mini", onclick: () => ((ui.lss = null), render()) }, "отмена") : null),
+        h("div", { class: "picks" }, ui.lss.map((c) => h("button", { class: "mini", onclick: () => (addLss(c), render()) }, c.name, h("small", {}, ` ${c.cls} ${c.level ?? ""}`)))),
+      )
+    : null;
+  if (!mineNow)
+    return h(
+      "div",
+      {},
+      picker ||
+        h(
+          "div",
+          { class: "empty" },
+          h("p", {}, "Загрузите своего персонажа: в Long Story Short экспортируйте его в JSON."),
+          fileButton("📂 Загрузить из Long Story Short", "pcs"),
+        ),
+    );
+  return h(
+    "div",
+    {},
+    picker,
+    selHint(),
+    card(mineNow.name, mineNow.raw),
+    picker ? null : h("div", { class: "toolbar" }, fileButton("📂 Другой персонаж / обновить из LSS", "pcs")),
   );
 }
 
@@ -352,7 +475,7 @@ function viewMonsters() {
           "section",
           { class: "gm" },
           h("h3", {}, "Мастеру"),
-          h("div", { class: "row" }, h("button", { class: "mini", onclick: rollInitiative }, "🎲 Инициатива"), h("small", { class: "hint" }, "для выделенных или всех с листами — порядок уйдёт в журнал")),
+          h("div", { class: "row" }, h("button", { class: "mini", onclick: async () => (await rollInitiative(), render()) }, "🎲 Инициатива"), h("small", { class: "hint" }, "для выделенных или всех с листами — значения попадут в Initiative Tracker")),
           h(
             "div",
             { class: "row" },

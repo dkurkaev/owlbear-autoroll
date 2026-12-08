@@ -133,7 +133,8 @@ const OBR = {
     onMetadataChange: (cb) => (L.meta.push(cb), () => {}),
     items: {
       getItems: async (filter) => clone(pick(visibleItems(), filter)),
-      updateItems: makeUpdate(() => shared.items, (l) => (shared.items = l), () => (save(), emitItems())),
+      // перед записью перечитываем сцену: другая вкладка могла её изменить (как сервер Owlbear, правим по токенам)
+      updateItems: makeUpdate(() => ((shared = load()), shared.items), (l) => (shared.items = l), () => (save(), emitItems())),
       onChange: (cb) => (L.items.push(cb), () => {}),
       getItemBounds: async (ids) => {
         const it = shared.items.find((i) => i.id === ids[0]);
