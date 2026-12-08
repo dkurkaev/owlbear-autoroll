@@ -89,14 +89,18 @@ async function putSheet(raw, oldName = raw.name) {
   return tokens.length;
 }
 
-/** Листы с карты, которых нет в библиотеке этого браузера (другой компьютер, чужая привязка). */
+/**
+ * Свои листы с карты, которых нет в библиотеке этого браузера (например, другой компьютер).
+ * Только свои: у мастера — токены, которые ставил он сам (монстры, свои персонажи); персонажи игроков
+ * живут у игроков и в библиотеку мастера не копируются. У игрока — только свой персонаж.
+ */
 function adoptFromMap() {
   const lib = library();
   let added = 0;
   for (const c of ui.combatants.values()) {
     const raw = c.item.metadata[S.K.sheet];
-    if (!raw?.name || lib[raw.name] || !mine(c)) continue;
-    if (!isGM() && (c.sheet?.type === "npc" || myCharacter())) continue; // у игрока — только свой персонаж
+    if (!raw?.name || lib[raw.name] || c.owner !== ui.me.id) continue;
+    if (!isGM() && (c.sheet?.type === "npc" || myCharacter())) continue;
     lib[raw.name] = raw;
     saveLibrary(lib);
     added++;
@@ -412,12 +416,13 @@ function card({ name, raw, mode, owner = null, player = "" }) {
   );
 }
 
-function listOf(type) {
+/** Листы мастера; hide — имена, которые уже показаны в другом разделе (персонажи игроков). */
+function listOf(type, hide = new Set()) {
   const lib = library();
   return Object.keys(lib)
-    .filter((n) => typeOf(lib[n]) === type)
+    .filter((n) => typeOf(lib[n]) === type && !hide.has(n))
     .sort((a, b) => a.localeCompare(b, "ru"))
-    .map((n) => card({ name: n, raw: lib[n], mode: "lib" }));
+    .map((n) => card({ name: n, raw: lib[n], mode: "lib", owner: ui.me.id }));
 }
 
 function fileButton(label, expect) {
@@ -442,7 +447,8 @@ function viewPcs() {
     seen.add(`${c.owner}/${c.sheet.name}`);
     playerCards.push(card({ name: c.sheet.name, raw: c.item.metadata[S.K.sheet], mode: "player", owner: c.owner, player: "не в комнате" }));
   }
-  const own = listOf("pc");
+  // Копии персонажей игроков в библиотеке мастера (их подбирали прошлые версии) — не показываем второй раз.
+  const own = listOf("pc", new Set([...seen].map((k) => k.slice(k.indexOf("/") + 1))));
   const lss = ui.lss
     ? h(
         "div",

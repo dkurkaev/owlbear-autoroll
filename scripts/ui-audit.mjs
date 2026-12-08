@@ -167,6 +167,11 @@ try {
   await panel(gm, "g02-gm-pcs-token-selected");
   await click(gm, "#app .card button", "На выделенный");
   await panel(gm, "g03-gm-pcs-bound");
+  // после перезагрузки персонаж игрока не должен появиться второй раз в «Своих листах»
+  await gm.reload();
+  await wait(700);
+  const copies = await gm.$$eval("#app .card .nm", (els) => els.filter((e) => e.textContent.includes("Лютнист")).length);
+  if (copies !== 1) issues.push(`g03: персонаж игрока показан ${copies} раз(а) вместо одного`);
   await click(gm, ".tab", "Монстры");
   await gm.$eval("details.quick", (d) => (d.open = true));
   await panel(gm, "g04-gm-monsters-empty");
