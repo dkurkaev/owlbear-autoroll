@@ -11,6 +11,22 @@ import * as S from "./shared.js";
 
 let role = "PLAYER";
 
+/**
+ * Результат броска — карточкой в своём окне поверх карты (toast.html).
+ * Если окно уже открыто, оно получит запись само; если открыть не вышло — обычное уведомление Owlbear.
+ */
+async function showResult(entry) {
+  if (Date.now() - S.store.get(S.toastAliveKey(), 0) < 1500) return;
+  const boot = S.store.get(S.toastBootKey(), []).filter((e) => Date.now() - (e._at || 0) < 20000 && e.id !== entry.id);
+  S.store.set(S.toastBootKey(), [{ ...entry, _at: Date.now() }, ...boot].slice(0, 3));
+  try {
+    await OBR.popover.open(S.toastConfig(await OBR.viewport.getWidth()));
+  } catch (e) {
+    console.warn("[Автоброски] окно результатов:", e);
+    OBR.notification.show(entrySummary(entry, role === "GM"));
+  }
+}
+
 /** Игрок: свой персонаж — в метаданные игрока, чтобы мастер видел его в панели. */
 async function publishCharacter() {
   if (role === "GM") return;
@@ -66,7 +82,7 @@ OBR.onReady(async () => {
       log.length = Math.min(log.length, S.LOG_MAX);
       S.store.set(S.logKey(), log);
     }
-    if (S.store.get(S.NOTIFY_KEY, true)) OBR.notification.show(entrySummary(entry, role === "GM"));
+    if (S.store.get(S.NOTIFY_KEY, true)) showResult(entry);
   });
 
   // Запись за игрока, у которого нет прав на токен. Мастер принимает только то, что игроку положено.

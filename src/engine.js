@@ -584,6 +584,7 @@ export function performAction({ actor, targets = [], actionName, mode = 0, rider
   };
   const icon = act.kind === "heal" ? "💚" : act.kind === "temp" ? "🛡️" : act.level > 0 || act.kind === "save" ? "✨" : act.kind === "note" ? "📜" : act.kind === "roll" ? "🎲" : "⚔️";
   const entry = newEntry(actor, act.name, icon);
+  entry.who = [actor.name, ...targets.map((t) => t.name)]; // имена участников — карточка выделяет их в строках
   const run = {
     rng, entry, actor, st,
     riders: riders.map((i) => actor.sheet.riders[i]).filter(Boolean),
@@ -854,6 +855,7 @@ export function performCheck({ actor, kind, key, mode = 0, rng = Math.random }) 
 /** Мастер просит спасбросок у целей (ловушка, аура). */
 export function performGroupSave({ by, targets, ability, dc, rng = Math.random }) {
   const entry = newEntry({ id: null, name: by }, `Спасбросок ${ABILITY_RU[ability]}, СЛ ${dc}`, "🛡️");
+  entry.who = targets.map((t) => t.name);
   for (const t of targets) {
     if (!t.sheet) {
       entry.lines.push({ pub: `${t.name}: нет листа`, open: true });

@@ -97,6 +97,9 @@ async function panel(page, name) {
   shots.push(name);
 }
 async function menuOn(page, tokenId) {
+  // окно результатов перекрывает токены под собой — перед правым кликом закрываем его
+  await page.evaluate(() => window.__OBR_MOCK__.popover.close("dnd-autoroll/toast"));
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("qf-toast-alive")).forEach((k) => localStorage.setItem(k, "0")));
   await page.click("#map", { offset: { x: 990, y: 550 } });
   await page.click(`.tok[data-id=${tokenId}]`, { button: "right" });
   await wait(1100);
@@ -109,6 +112,33 @@ async function menu(page, frame, name) {
   for (const p of [...(await frame.evaluate(layoutCheck, "#menu")), ...(await frame.evaluate(menuFitCheck))]) issues.push(`${name}: ${p}`);
   shots.push(name);
 }
+
+async function popover(page, name) {
+  await wait(500);
+  const el = await page.$("#map .popover");
+  if (!el) return issues.push(`${name}: окно результатов не открылось`);
+  const r = await el.evaluate((e) => e.getBoundingClientRect().toJSON());
+  await page.screenshot({ path: join(OUT, `${name}.png`), clip: { x: r.x - 12, y: r.y - 12, width: r.width + 24, height: r.height + 24 } });
+  const frame = page.frames().find((f) => f.url().includes("toast-preview"));
+  for (const p of await frame.evaluate(layoutCheck, "#toasts")) issues.push(`${name}: ${p}`);
+  const gap = await frame.evaluate(() => innerHeight - document.getElementById("toasts").getBoundingClientRect().height);
+  if (Math.abs(gap) > 6) issues.push(`${name}: высота окна не по карточкам (${Math.round(gap)}px)`);
+  shots.push(name);
+}
+
+const SAMPLE = [
+  { id: "s1", actor: "Лютнист", who: ["Лютнист", "Гоблин 1"], title: "Огненный снаряд", icon: "✨", lines: [{ pub: "Гоблин 1: КРИТ! (20+5) — попал · 14 урона (огонь) — повержен ☠", detail: "d20[20]+5 · 2d10[7,7]", open: true }], warns: [] },
+  {
+    id: "s2", actor: "Молодой красный дракон", who: ["Молодой красный дракон", "Лютнист", "Тень"], title: "Огненное дыхание", icon: "✨",
+    lines: [
+      { pub: "спасбросок ЛОВ, СЛ 17 · урон 52 огонь (½ при успехе)", detail: "16d6[3,4,2,6,5,1,3,4,2,6,3,2,4,1,5,1]", open: true },
+      { pub: "Лютнист: 19 (15+4) — успех · 26 урона (огонь)", open: true },
+      { pub: "Тень: 9 (5+4) — ПРОВАЛ · 52 урона (огонь) — без сознания!", open: true },
+    ],
+    warns: ["осталось использований: 0/1"],
+  },
+  { id: "s3", actor: "Лютнист", who: ["Лютнист", "Тень"], title: "Лечение ран", icon: "💚", lines: [{ pub: "Тень: +8 ХП — приходит в себя", detail: "1d8[5]+3", open: true }], warns: ["ячейка 1 ур.: осталось 2"] },
+];
 
 // ───────── сценарий ─────────
 try {
@@ -184,6 +214,13 @@ try {
   await click(pl, "#app button", "← назад");
   f = await menuOn(pl, "gob1");
   await menu(pl, f, "m04-player-menu-weapons");
+  // окно результатов над картой: настоящая атака, потом стопка из трёх разных результатов
+  await click(f, "button.act", "Рапира");
+  await popover(pl, "t01-result-attack");
+  await pl.evaluate((list) => {
+    for (const e of list) window.__OBR_MOCK__.broadcast.sendMessage("dnd-autoroll/log", { ...e, ts: Date.now() }, { destination: "LOCAL" });
+  }, SAMPLE);
+  await popover(pl, "t02-result-stack");
   await click(f, ".tab", "Заклинания");
   await menu(pl, f, "m05-player-menu-spells");
   await click(f, "button.act", "Благословение");

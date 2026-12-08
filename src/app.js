@@ -4,6 +4,7 @@ import OBR from "../vendor/obr-sdk.js";
 import * as E from "./engine.js";
 import { isLssExport, lssCharacters, lssToSheet } from "./lss.js";
 import { searchSpells, spellToAction } from "./spells.js";
+import { renderEntry } from "./results.js";
 import * as S from "./shared.js";
 
 // ───────────────────────── DOM-помощник ─────────────────────────
@@ -281,7 +282,8 @@ async function rollInitiative() {
   const patches = {};
   for (const o of order) patches[o.id] = S.initPatch(ui.itemsById.get(o.id)?.metadata, o.init);
   await S.writeMeta(patches, ui.me);
-  await S.publish(E.initiativeEntry(ui.me.name, order), ui.me);
+  // Только мастеру: игроки видят порядок в Initiative Tracker, а скрытые монстры не должны «засветиться».
+  await S.publish(E.initiativeEntry(ui.me.name, order), ui.me, { gmOnly: true });
   flash(`Инициатива монстров: ${order.map((o) => `${o.name} ${o.init}`).join(", ")}${skipped ? ` (не монстров пропущено: ${skipped})` : ""}`);
 }
 
@@ -586,21 +588,7 @@ function viewMonsters() {
   );
 }
 
-function entryCard(e) {
-  const lines = E.entryText(e, isGM());
-  return h(
-    "div",
-    { class: "entry" },
-    h(
-      "div",
-      { class: "eh" },
-      h("span", {}, `${e.icon} `, e.actor ? h("b", {}, e.actor) : null, e.actor ? " — " : "", e.title),
-      h("small", {}, new Date(e.ts).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })),
-    ),
-    e.lines.map((l, i) => h("div", { class: `ln ${l.head ? "head" : ""}` }, lines[i], l.detail ? h("small", { class: "dice" }, ` ${l.detail}`) : null)),
-    e.warns?.length ? h("div", { class: "warns" }, e.warns.join(" · ")) : null,
-  );
-}
+const entryCard = (e) => renderEntry(h, e, { gm: isGM(), time: true });
 
 function viewLog() {
   const notify = S.store.get(S.NOTIFY_KEY, true);
@@ -610,10 +598,10 @@ function viewLog() {
     h(
       "div",
       { class: "row" },
-      h("label", { class: "rider grow" }, h("input", { type: "checkbox", checked: notify, onchange: (e) => S.store.set(S.NOTIFY_KEY, e.target.checked) }), " всплывающие уведомления"),
+      h("label", { class: "rider grow" }, h("input", { type: "checkbox", checked: notify, onchange: (e) => S.store.set(S.NOTIFY_KEY, e.target.checked) }), " показывать результаты над картой"),
       h("button", { class: "mini", onclick: () => ((ui.log = []), S.store.set(S.logKey(), []), render()) }, "очистить"),
     ),
-    ui.log.length ? ui.log.map(entryCard) : h("p", { class: "hint" }, "Пока пусто. Здесь появятся все броски всех игроков."),
+    ui.log.length ? h("div", { id: "log" }, ui.log.map(entryCard)) : h("p", { class: "hint" }, "Пока пусто. Здесь появятся все броски всех игроков."),
   );
 }
 

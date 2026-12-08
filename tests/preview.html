@@ -40,6 +40,7 @@
       #ctx .head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 15px; color: #fff; background: #3c3f4c; }
       #ctx .head img { width: 20px; height: 20px; }
       #ctx iframe { display: block; width: 255px; height: 300px; border: 0; background: transparent; }
+      #map .popover { position: absolute; border: 0; background: transparent; z-index: 6; }
       #toasts { width: 1000px; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
       #toasts div { padding: 7px 12px; border-radius: 10px; background: rgba(34,38,57,.96); color: #fff; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
       #toasts div.SUCCESS { border-left: 4px solid #3fa56b; }
@@ -124,6 +125,28 @@
       // высота встроенного окна — из конфигурации меню (её задаёт само окно, как в Owlbear)
       const applyMenuHeight = (cfg) => cfg?.embed?.height && (ctx.querySelector("iframe").style.height = `${cfg.embed.height}px`);
       window.addEventListener("mock-menu", (e) => applyMenuHeight(e.detail));
+      // всплывающие окна (окно результатов): iframe над картой в точке anchorPosition
+      const popovers = new Map();
+      window.addEventListener("mock-popover", ({ detail: d }) => {
+        if (d.op === "open") {
+          let f = popovers.get(d.cfg.id);
+          if (!f) {
+            f = document.createElement("iframe");
+            f.className = "popover";
+            map.append(f);
+            popovers.set(d.cfg.id, f);
+          }
+          const url = d.cfg.url.includes("toast.html") ? "/tests/toast-preview.html" : d.cfg.url;
+          if (f.dataset.src !== url) f.src = f.dataset.src = url;
+          f.style.width = `${d.cfg.width}px`;
+          f.style.height = `${d.cfg.height}px`;
+          f.style.left = `${d.cfg.anchorPosition.left - d.cfg.width / 2}px`;
+          f.style.top = `${d.cfg.anchorPosition.top}px`;
+        } else if (d.op === "close") {
+          popovers.get(d.id)?.remove();
+          popovers.delete(d.id);
+        } else if (d.op === "height") popovers.get(d.id) && (popovers.get(d.id).style.height = `${d.height}px`);
+      });
       window.addEventListener("mock-toast", (e) => {
         const box = document.getElementById("toasts");
         const t = document.createElement("div");

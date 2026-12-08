@@ -131,13 +131,41 @@ small { color: var(--fg2); }
 .view .spells.mine { flex: 0 1 auto; min-height: 0; max-height: 34vh; }
 .view h3 { margin: 6px 0 0; }
 
-/* журнал */
-.entry { padding: 7px 9px; margin: 6px 0; border-radius: 8px; background: var(--chip); }
-.eh { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
-.ln { padding-left: 2px; }
-.ln.head { font-weight: 600; margin-top: 3px; }
-.dice { font: 11px ui-monospace, Menlo, monospace; opacity: 0.8; }
-.warns { margin-top: 3px; font-size: 11px; color: var(--warn); }
+/* карточка результата броска — журнал панели и окно над картой */
+.res { --kind: #8b8fa3; position: relative; overflow: hidden; padding: 10px 12px 11px 14px; border-radius: 10px; background: var(--chip); border-left: 4px solid var(--kind); line-height: 1.4; }
+.res-attack { --kind: #e5534b; }
+.res-spell { --kind: #a371f7; }
+.res-heal { --kind: #3fb950; }
+.res-guard { --kind: #58a6ff; }
+.res-init { --kind: #d4a72c; }
+.res-death { --kind: #8b1e1e; }
+.res-rest { --kind: #6e7681; }
+.res-head { display: flex; align-items: center; gap: 8px; }
+.res-icon { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; font-size: 13px; background: color-mix(in srgb, var(--kind) 28%, transparent); }
+.res-title { flex: 1; min-width: 0; font-size: 13px; }
+.res-sep { color: var(--fg2); }
+.res-time { flex: none; color: var(--fg2); }
+.res-x { flex: none; }
+.res-line { margin: 5px 0 0 32px; }
+.res-line.head { margin-top: 8px; font-weight: 600; color: var(--fg2); }
+.res-dice { margin-top: 1px; font: 11px/1.35 ui-monospace, Menlo, monospace; color: var(--fg2); }
+.res-warns { margin: 7px 0 0 32px; font-size: 11px; color: var(--fg2); }
+.res .who { font-weight: 700; }
+.res .ok { color: #3fb950; font-weight: 600; }
+.res .bad { color: #f85149; font-weight: 600; }
+.res .num { font-size: 15px; }
+.res .num.dmg { color: #ff7b72; }
+.res .num.heal { color: #3fb950; }
+.res .num.temp { color: #58a6ff; }
+.res .tag.crit { display: inline-block; padding: 0 6px; margin-right: 2px; border-radius: 5px; background: #d4a72c; color: #1b1300; font-size: 11px; font-weight: 800; letter-spacing: 0.05em; vertical-align: 1px; }
+#log .res { margin: 8px 0; }
+
+/* окно результатов поверх карты */
+html:has(.toast-body), .toast-body { background: transparent; overflow: hidden; }
+#toasts { display: flex; flex-direction: column; gap: 8px; padding: 1px; }
+#toasts .res { background: color-mix(in srgb, var(--bg) 96%, black); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); animation: toast-in 0.18s ease-out; }
+.toast-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--kind); opacity: 0.8; transition: width 0.1s linear; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
 /* загрузка файла, справочник */
 .filebtn { display: inline-block; padding: 6px 10px; border: 1px dashed var(--accent); border-radius: 8px; cursor: pointer; }

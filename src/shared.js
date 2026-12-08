@@ -29,6 +29,29 @@ export function menuConfig(height) {
 }
 export const MENU_H_KEY = "qf-menu-height";
 
+// ───────── окно результатов бросков поверх карты (toast.html) ─────────
+export const TOAST_ID = `${ID}/toast`;
+// Ключи — свои у каждого игрока: в одном браузере можно открыть комнату и мастером, и игроком,
+// а записи «только мастеру» не должны попасть к игроку.
+export const toastAliveKey = () => `qf-toast-alive-${OBR.player.id}`; // окно открыто: метка времени (каждые 0,5 с)
+export const toastBootKey = () => `qf-toast-boot-${OBR.player.id}`; // записи, с которыми окно открывается
+export const TOAST_WIDTH = 400;
+export function toastConfig(viewportWidth) {
+  return {
+    id: TOAST_ID,
+    url: new URL("../toast.html", import.meta.url).href,
+    width: TOAST_WIDTH,
+    height: 140,
+    anchorReference: "POSITION",
+    anchorPosition: { left: Math.round(viewportWidth / 2), top: 64 },
+    anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
+    transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
+    disableClickAway: true,
+    hidePaper: true,
+    marginThreshold: 8,
+  };
+}
+
 // ───────── хранилище браузера (на случай, если оно недоступно — молча живём без него) ─────────
 export const store = {
   get(k, def = null) {
@@ -47,7 +70,7 @@ export const store = {
     }
   },
 };
-export const logKey = () => `qf-log-${OBR.room.id}`;
+export const logKey = () => `qf-log-${OBR.room.id}-${OBR.player.id}`;
 export const actorKey = () => `qf-actor-${OBR.room.id}-${OBR.player.id}`;
 export const NOTIFY_KEY = "qf-notify";
 /** Персонаж игрока в браузере ({ [имя]: лист }); у мастера библиотека — в "qf-library". */
@@ -81,9 +104,10 @@ export async function writeMeta(patches, me) {
   }
 }
 
-export async function publish(entry, me) {
+/** В журнал и окно результатов. gmOnly — только себе (мастеру): например, инициатива монстров. */
+export async function publish(entry, me, { gmOnly = false } = {}) {
   entry.by = me.name;
-  await OBR.broadcast.sendMessage(CH_LOG, entry, { destination: "ALL" });
+  await OBR.broadcast.sendMessage(CH_LOG, entry, { destination: gmOnly ? "LOCAL" : "ALL" });
 }
 
 /** Записывает новые ХП/ячейки в токены и рассылает результат всем. */

@@ -194,6 +194,19 @@ const OBR = {
     },
     remove: async () => {},
   },
+  // Всплывающие окна (OBR.popover): страница предпросмотра рисует их как iframe поверх «карты».
+  popover: {
+    open: async (cfg) => window.dispatchEvent(new CustomEvent("mock-popover", { detail: { op: "open", cfg } })),
+    close: async (id) => window.dispatchEvent(new CustomEvent("mock-popover", { detail: { op: "close", id } })),
+    setHeight: async (id, height) => window.dispatchEvent(new CustomEvent("mock-popover", { detail: { op: "height", id, height } })),
+    setWidth: async (id, width) => window.dispatchEvent(new CustomEvent("mock-popover", { detail: { op: "width", id, width } })),
+    getHeight: async () => 0,
+    getWidth: async () => 0,
+  },
+  viewport: {
+    getWidth: async () => document.getElementById("map")?.clientWidth || window.innerWidth,
+    getHeight: async () => document.getElementById("map")?.clientHeight || window.innerHeight,
+  },
   notification: {
     show: async (message, variant = "DEFAULT") => {
       toasts.push({ message, variant });
