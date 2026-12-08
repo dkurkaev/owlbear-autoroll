@@ -285,3 +285,15 @@ test("короткий отдых возвращает только умения
   assert.equal(out.slots[1], 1);
   assert.equal(out.hp.cur, 5);
 });
+
+test("краткое описание для строки в окне атаки", () => {
+  const f = E.parseSheet(FIGHTER);
+  const w = E.parseSheet(WIZARD);
+  const by = (s, n) => E.briefAction(s.actions.find((a) => a.name === n));
+  assert.equal(by(f, "Меч"), "+6 · 1d8+3 руб.");
+  assert.equal(by(f, "Мультиатака"), "2 атаки");
+  assert.equal(by(f, "Второе дыхание"), "лечит 1d10+5");
+  assert.equal(by(w, "Огненный шар"), "ЛОВ 15 · 8d6 огонь ½");
+  assert.equal(by(w, "Огненный снаряд"), "+7 · 2d10 огонь");
+  assert.equal(by(w, "Удержание"), "МДР 15 · ◎");
+});

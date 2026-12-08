@@ -447,6 +447,40 @@ function parseAction(a, s) {
   return act;
 }
 
+const SHORT_TYPE = {
+  рубящий: "руб.", колющий: "кол.", дробящий: "дроб.", огонь: "огонь", холод: "холод", молния: "молн.", звук: "звук",
+  кислота: "кисл.", яд: "яд", некротический: "некр.", излучение: "изл.", психический: "псих.", "силовое поле": "сил.",
+};
+
+/** Кубики коротко: «1d8+3 руб.», «2d10+6+1d6 кол./огонь». */
+function termsText(terms = []) {
+  let out = "";
+  for (const t of terms) {
+    const part = t.flat != null ? String(t.flat) : `${t.count}d${t.sides}`;
+    out += (out ? (t.sign < 0 ? "−" : "+") : t.sign < 0 ? "−" : "") + part;
+  }
+  const types = [...new Set(terms.map((t) => t.type).filter(Boolean))].map((x) => SHORT_TYPE[x] || x);
+  return out + (types.length ? ` ${types.join("/")}` : "");
+}
+
+/** Коротко для строки в окне атаки: «+6 · 1d8+3 руб.», «МДР 15 · 6d6 псих. ½». Полное — describeAction. */
+export function briefAction(act) {
+  const bits = [];
+  if (act.kind === "attack") {
+    bits.push(signed(act.bonus) + (act.count > 1 ? ` ×${act.count}` : ""));
+    if (act.terms) bits.push(termsText(act.terms));
+  } else if (act.kind === "save") {
+    bits.push(`${ABILITY_RU[act.save]} ${act.dc}`);
+    if (act.terms) bits.push(termsText(act.terms) + (act.half ? " ½" : ""));
+  } else if (act.kind === "damage") bits.push(termsText(act.terms));
+  else if (act.kind === "heal") bits.push(act.poolHeal ? "лечит из запаса" : `лечит ${termsText(act.healTerms)}`);
+  else if (act.kind === "temp") bits.push(`врем. ${termsText(act.tempTerms)}`);
+  else if (act.kind === "multi") bits.push(`${act.multi.length} атаки`);
+  else if (act.kind === "roll") bits.push(termsText(act.rollTerms));
+  if (act.concentration) bits.push("◎");
+  return bits.join(" · ");
+}
+
 /** Описание действия для кнопки: «+6 · 1d8+3 рубящий». */
 export function describeAction(act, sheet) {
   const bits = [];

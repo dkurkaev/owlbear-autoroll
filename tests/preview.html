@@ -168,7 +168,8 @@
         while (box.children.length > 3) box.firstChild.remove();
       });
       map.addEventListener("click", (e) => {
-        if (!e.target.closest("#ctx")) ctx.style.display = "none";
+        // как в Owlbear: закрытое окно по ПКМ выгружается (и перестаёт отмечаться «открыто»)
+        if (!e.target.closest("#ctx") && ctx.style.display !== "none") (ctx.style.display = "none"), (ctx.querySelector("iframe").src = "about:blank");
       });
       setTimeout(draw, 50);
     </script>

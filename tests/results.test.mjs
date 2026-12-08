@@ -33,9 +33,10 @@ test("цвет карточки — по значку записи", () => {
   assert.equal(kindOf({ icon: "?" }), "note");
 });
 
-test("окно результатов — на стороне, противоположной кликнутому токену", async () => {
+test("окно результатов — у всех справа; слева, только если там открытое окно по ПКМ", async () => {
   const { toastSide } = await import("../src/results.js");
-  assert.equal(toastSide(200, 1400), "right"); // токен слева — окно справа
-  assert.equal(toastSide(1100, 1400), "left");
-  assert.equal(toastSide(NaN, 1400), "center"); // ничего не выделено
+  assert.equal(toastSide(NaN, 1400), "right"); // окна по ПКМ нет (обычно у всех, кроме бросавшего)
+  assert.equal(toastSide(200, 1400), "right"); // окно по ПКМ слева
+  assert.equal(toastSide(700, 1920), "right"); // середина широкого экрана: окно по ПКМ до угла не достаёт
+  assert.equal(toastSide(1100, 1400), "left"); // токен у правого края — окно по ПКМ закрыло бы результат
 });

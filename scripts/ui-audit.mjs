@@ -220,6 +220,15 @@ try {
   const gmWho = await whoText(f);
   if (!gmWho.includes("дракон")) issues.push(`m03: мастер выделял дракона, а атакует «${gmWho.trim()}»`);
   await menu(gm, f, "m03-gm-menu-dragon");
+  // вкладка способностей (дыхание дракона) и выбранное преимущество — зелёный d20
+  await click(f, ".tab[data-tab=abilities]", "");
+  await click(f, ".seg.die.adv", "");
+  const abil = await f.$$eval("button.act-row .nm", (els) => els.map((e) => e.textContent));
+  if (!abil.includes("Огненное дыхание") || abil.includes("Укус")) issues.push(`m03c: на вкладке способностей ${JSON.stringify(abil)}`);
+  if (!(await f.$(".seg.die.adv.on"))) issues.push("m03c: преимущество не выбралось");
+  await menu(gm, f, "m03c-gm-menu-abilities-adv");
+  await click(f, ".seg.die.adv", "");
+  await click(f, ".tab[data-tab=weapons]", "");
 
   // Паладин мастера: ячейки 1-го уровня потрачены — уровень кары виден неактивным с остатком 0
   await gm.evaluate(() => {
@@ -246,6 +255,8 @@ try {
   if (!(await f.$("#menu .chip-btn.extra.on"))) issues.push("m03b: «по нежити» не включилась после выбора уровня");
   await menu(gm, f, "m03b-gm-menu-smite-levels");
 
+  // окно по ПКМ мастера закрыто — дальше он просто смотрит (см. проверку после t01)
+  await gm.evaluate(() => document.getElementById("map").dispatchEvent(new MouseEvent("click", { bubbles: true })));
   // Игрок: персонаж на карте, заклинания, JSON, окно атаки, журнал
   await pl.bringToFront();
   await wait(600);
@@ -280,17 +291,29 @@ try {
   f = await menuOn(pl, "gob1");
   await menu(pl, f, "m04-player-menu-weapons");
   // окно результатов над картой: настоящая атака, потом стопка из трёх разных результатов
-  await click(f, "button.act", "Рапира");
+  await click(f, "button.act-row", "Рапира");
   await popover(pl, "t01-result-attack");
+  // у остальных (здесь — мастер без открытого окна по ПКМ) результат той же атаки — в правом углу
+  await gm.bringToFront();
+  await wait(600);
+  const gmToast = await gm.evaluate(() => {
+    const p = document.querySelector("#map .popover");
+    const m = document.getElementById("map").getBoundingClientRect();
+    return p ? { right: m.right - p.getBoundingClientRect().right, left: p.getBoundingClientRect().left - m.left } : null;
+  });
+  if (!gmToast || gmToast.right > 40) issues.push(`t01: у мастера результат атаки игрока не справа (${JSON.stringify(gmToast)})`);
+  await gm.screenshot({ path: join(OUT, "t01-gm-observer-map.png"), clip: await gm.$eval("#map", (e) => e.getBoundingClientRect().toJSON()) });
+  await pl.bringToFront();
+  await wait(300);
   await pl.evaluate((list) => {
     for (const e of list) window.__OBR_MOCK__.broadcast.sendMessage("dnd-autoroll/log", { ...e, ts: Date.now() }, { destination: "LOCAL" });
   }, SAMPLE);
   await popover(pl, "t02-result-stack");
-  await click(f, ".tab", "Заклинания");
+  await click(f, ".tab[data-tab=spells]", "");
   await menu(pl, f, "m05-player-menu-spells");
-  await click(f, "button.act", "Благословение");
+  await click(f, "button.act-row", "Благословение");
   await menu(pl, f, "m06-player-menu-concentration");
-  await click(f, ".tab", "Атаки");
+  await click(f, ".tab[data-tab=weapons]", "");
 
   // Несколько листов: атакует последний выделенный на карте свой токен
   await pl.evaluate(() => window.__OBR_MOCK__.popover.close("dnd-autoroll/toast"));
@@ -304,10 +327,10 @@ try {
   await click(f, "#menu .chip-btn", "Скрытая атака");
   await menu(pl, f, "m07b-player-menu-rider-armed");
   await f.evaluate(() => (Math.random = () => 0));
-  await click(f, "button.act", "Рапира");
+  await click(f, "button.act-row", "Рапира");
   if (!(await f.$("#menu .chip-btn.on"))) issues.push("m07b: после промаха выбор «Скрытой атаки» сбросился");
   await f.evaluate(() => (Math.random = () => 0.999));
-  await click(f, "button.act", "Рапира");
+  await click(f, "button.act-row", "Рапира");
   if (await f.$("#menu .chip-btn.on")) issues.push("m07b: добавка сработала, а выбор не сбросился");
   await popover(pl, "t03-result-rider");
   // Шаблон AoE Shapes (игрок положил его на гоблинов 1 и 2): «◬ по шаблону» — цели все внутри
@@ -327,7 +350,7 @@ try {
   const aoeTgt = await f.$eval(".tgt", (e) => e.textContent);
   if (!aoeTgt.includes("Гоблин 1") || !aoeTgt.includes("Гоблин 2") || aoeTgt.includes("Goblin")) issues.push(`m07c: по шаблону цели «${aoeTgt}» (ожидались гоблины 1 и 2)`);
   await menu(pl, f, "m07c-player-menu-aoe");
-  await click(f, "button.act", "Рапира");
+  await click(f, "button.act-row", "Рапира");
   await popover(pl, "t04-result-aoe");
   await click(f, "#menu .chip-btn", "◬ по шаблону");
 

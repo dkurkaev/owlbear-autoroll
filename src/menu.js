@@ -6,8 +6,8 @@
 //  • выделили сначала своего, потом Shift+клик по целям — ходит первый выделенный;
 //  • ⇄ меняет местами: цель становится атакующим, а атакующий — целью.
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.6.2";
-import * as S from "./shared.js?v=1.6.2";
+import * as E from "./engine.js?v=1.6.3";
+import * as S from "./shared.js?v=1.6.3";
 
 const st = {
   me: null,
@@ -168,20 +168,42 @@ function stateEntry(actor, title, icon, state) {
 
 // ───────────────────────── отрисовка ─────────────────────────
 
-// Атаки — то, что бьёт цель: оружие, мультиатака, дыхание и т.п. Умения вроде «Божественного чувства» сюда не входят.
-const WEAPON_KINDS = new Set(["attack", "multi", "save", "damage"]);
-const weaponsOf = (sheet) => sheet.actions.filter((a) => !a.spell && WEAPON_KINDS.has(a.kind));
+// Атаки — с броском попадания: оружие, мультиатака, когти и укусы. Способности — по цели без броска
+// попадания: спасбросок или урон (Богохульство паладина, дыхание дракона). Умения без действия по цели
+// (вроде «Божественного чувства») в окно атаки не входят.
+const attacksOf = (sheet) => sheet.actions.filter((a) => !a.spell && (a.kind === "attack" || a.kind === "multi"));
+const abilitiesOf = (sheet) => sheet.actions.filter((a) => !a.spell && (a.kind === "save" || a.kind === "damage"));
 const spellsOf = (sheet) => sheet.actions.filter((a) => a.spell);
 
+// Значки (SVG, цвет — от текста, чтобы работали в светлой и тёмной теме Owlbear).
+const SVG = {
+  // d20: шестиугольник с гранью посередине
+  d20: '<path d="M12 2.5 20.5 7.3v9.4L12 21.5l-8.5-4.8V7.3Z"/><path class="face" d="M12 7.2l4.6 8H7.4Z"/><path d="M12 2.5v4.7M3.5 16.7l3.9-1.5M20.5 16.7l-3.9-1.5M3.5 7.3 12 7.2l8.5.1M7.4 15.2 12 21.5l4.6-6.3"/>',
+  // скрещённые мечи
+  attacks: '<path d="M3.5 3.5 15 15M12.6 17.4l4.8-4.8M15 15l3.6 3.6M20.5 3.5 9 15M6.6 12.6l4.8 4.8M9 15l-3.6 3.6"/><circle cx="19.6" cy="19.6" r="1.3"/><circle cx="4.4" cy="19.6" r="1.3"/>',
+  // молния — особые способности
+  abilities: '<path d="M13.5 2.5 5 13.5h6l-1.5 8 8.5-11h-6Z"/>',
+  // искры — заклинания
+  spells: '<path d="M10 3.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6Z"/><path d="M18 13.5c.3 1.8 1.2 2.7 3 3-1.8.3-2.7 1.2-3 3-.3-1.8-1.2-2.7-3-3 1.8-.3 2.7-1.2 3-3Z"/>',
+};
+function svgIcon(name) {
+  const span = document.createElement("span");
+  span.className = `ico ico-${name}`;
+  span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SVG[name]}</svg>`;
+  return span;
+}
+
+/** Строка действия: название слева, коротко бонус и урон справа; полное описание — в подсказке. */
 function actionButton(actor, a) {
   const left = a.uses ? a.uses - (actor.state.uses[a.name] || 0) : null;
   const noSlot = a.level && actor.sheet.slots[a.level] != null && E.slotsLeft(actor.sheet, actor.state, a.level) <= 0;
+  const full = E.describeAction(a, actor.sheet);
   return h(
     "button",
-    { class: `act ${left === 0 || noSlot ? "spent" : ""}`, title: a.note || "", disabled: st.busy, onclick: () => act(a.name) },
-    h("b", {}, a.name, left != null ? h("small", {}, ` ${left}/${a.uses}`) : null),
-    // круг заклинания уже в заголовке группы — в кнопке не повторяем
-    h("small", {}, E.describeAction(a, actor.sheet).replace(/ · \d ур\./, "")),
+    { class: `act-row ${left === 0 || noSlot ? "spent" : ""}`, title: `${a.name}: ${full}${a.note ? `\n${a.note}` : ""}`, disabled: st.busy, onclick: () => act(a.name) },
+    h("span", { class: "nm" }, a.name),
+    left != null ? h("span", { class: "uses" }, `${left}/${a.uses}`) : null,
+    h("span", { class: "br" }, E.briefAction(a)),
   );
 }
 
@@ -192,9 +214,8 @@ function slotDots(actor, lvl) {
   return h("span", { class: "dots", title: `осталось ячеек: ${left} из ${n}` }, "●".repeat(left) + "○".repeat(Math.max(0, n - left)));
 }
 
-function weaponsView(actor) {
-  const list = weaponsOf(actor.sheet);
-  return list.length ? h("div", { class: "grid" }, list.map((a) => actionButton(actor, a))) : h("p", { class: "empty" }, "Атак нет.");
+function listView(actor, list, empty) {
+  return list.length ? h("div", { class: "list" }, list.map((a) => actionButton(actor, a))) : h("p", { class: "empty" }, empty);
 }
 
 function spellsView(actor) {
@@ -213,7 +234,7 @@ function spellsView(actor) {
   const levels = [...new Set(spells.map((a) => a.level || 0))].sort((a, b) => a - b);
   for (const lvl of levels) {
     out.push(h("div", { class: "lvl" }, h("span", {}, lvl ? `${lvl} круг` : "Заговоры"), lvl ? slotDots(actor, lvl) : null));
-    out.push(h("div", { class: "grid" }, spells.filter((a) => (a.level || 0) === lvl).map((a) => actionButton(actor, a))));
+    out.push(h("div", { class: "list" }, spells.filter((a) => (a.level || 0) === lvl).map((a) => actionButton(actor, a))));
   }
   return out;
 }
@@ -281,18 +302,34 @@ function render() {
     return fitHeight();
   }
 
-  const seg = (m, label) => h("button", { class: `seg ${st.mode === m ? "on" : ""}`, onclick: () => ((st.mode = st.mode === m ? 0 : m), render()) }, label);
-  const nSpells = spellsOf(actor.sheet).length;
-  const tab = S.store.get(TAB_KEY, "weapons");
-  const tabBtn = (id, label) => h("button", { class: `tab ${tab === id ? "active" : ""}`, onclick: () => (S.store.set(TAB_KEY, id), render()) }, label);
+  // Помеха / обычно / преимущество — красный, обычный и зелёный d20; повторное нажатие — обратно «обычно».
+  const seg = (m, cls, label) =>
+    h("button", { class: `seg die ${cls} ${st.mode === m ? "on" : ""}`, title: label, "aria-label": label, "aria-pressed": String(st.mode === m), onclick: () => ((st.mode = st.mode === m ? 0 : m), render()) }, svgIcon("d20"));
+  // Вкладки — значками, с числом действий; пустая вкладка тоже есть (внутри — «… нет»).
+  const lists = { weapons: attacksOf(actor.sheet), abilities: abilitiesOf(actor.sheet), spells: spellsOf(actor.sheet) };
+  let tab = S.store.get(TAB_KEY, "weapons");
+  if (!lists[tab]) tab = "weapons";
+  const tabBtn = (id, ico, label) =>
+    h(
+      "button",
+      { class: `tab ${tab === id ? "active" : ""} ${lists[id].length ? "" : "none"}`, "data-tab": id, title: `${label}: ${lists[id].length}`, "aria-label": label, onclick: () => (S.store.set(TAB_KEY, id), render()) },
+      svgIcon(ico),
+      lists[id].length ? h("span", { class: "n" }, lists[id].length) : null,
+    );
+  const body =
+    tab === "spells" ? spellsView(actor) : tab === "abilities" ? listView(actor, lists.abilities, "Способностей нет.") : [ridersView(actor), listView(actor, lists.weapons, "Атак нет.")];
 
   app.replaceChildren(
     ...[
       head,
       tgt,
-      h("div", { class: "segs" }, seg(-1, "Помеха"), seg(0, "Обычно"), seg(1, "Преим.")),
-      h("nav", { class: "tabs" }, tabBtn("weapons", "Атаки"), tabBtn("spells", nSpells ? `Заклинания · ${nSpells}` : "Заклинания")),
-      h("div", { class: "body" }, tab === "spells" ? spellsView(actor) : [ridersView(actor), weaponsView(actor)]),
+      h(
+        "div",
+        { class: "bar" },
+        h("div", { class: "segs dice" }, seg(-1, "dis", "Помеха"), seg(0, "norm", "Обычно"), seg(1, "adv", "Преимущество")),
+        h("nav", { class: "tabs" }, tabBtn("weapons", "attacks", "Атаки"), tabBtn("abilities", "abilities", "Способности"), tabBtn("spells", "spells", "Заклинания")),
+      ),
+      h("div", { class: "body" }, body),
     ].filter(Boolean),
   );
   fitHeight();
@@ -322,6 +359,9 @@ OBR.onReady(async () => {
   // Окно открылось по правому клику, а правый клик выделяет токен: фоновый скрипт не примет это
   // выделение за выбор «кем ходить» (см. trackSelection в background.js).
   S.store.set(S.menuOpenKey(), { at: Date.now(), sel: (await OBR.player.getSelection()) || [] });
+  // пока окно открыто — окно результатов не встанет под него (см. showResult в background.js)
+  S.store.set(S.menuAliveKey(), Date.now());
+  setInterval(() => S.store.set(S.menuAliveKey(), Date.now()), 500);
   st.me = { id: OBR.player.id, name: await OBR.player.getName(), role: await OBR.player.getRole() };
   // «кем ходить» мог смениться (выделили свой токен) — перерисовать
   window.addEventListener("storage", (e) => e.key === S.actorKey() && render());

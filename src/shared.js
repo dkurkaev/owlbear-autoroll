@@ -1,9 +1,9 @@
 // Общее для панели, меню на токенах и фонового скрипта: запись в токены, тема, журнал.
 // Ключи и разбор данных токена — в tokens.js (без зависимостей от Owlbear, проверяется тестами).
 import OBR from "../vendor/obr-sdk.js";
-import { ID, statePatch, applyPatch, canUpdate } from "./tokens.js?v=1.6.2";
+import { ID, statePatch, applyPatch, canUpdate } from "./tokens.js?v=1.6.3";
 
-export * from "./tokens.js?v=1.6.2";
+export * from "./tokens.js?v=1.6.3";
 export const CH_LOG = `${ID}/log`;
 export const CH_APPLY = `${ID}/apply`;
 export const LABEL_OF = `${ID}/label-of`;
@@ -24,11 +24,12 @@ export function menuConfig(height) {
         filter: { every: [{ key: "layer", value: "CHARACTER" }] },
       },
     ],
-    embed: { url: new URL("../menu.html?v=1.6.2", import.meta.url).href, height: Math.round(Math.max(MENU_MIN, Math.min(MENU_MAX, height))) },
+    embed: { url: new URL("../menu.html?v=1.6.3", import.meta.url).href, height: Math.round(Math.max(MENU_MIN, Math.min(MENU_MAX, height))) },
   };
 }
 export const MENU_H_KEY = "qf-menu-height";
 export const menuOpenKey = () => `qf-menu-open-${OBR.player.id}`; // когда последний раз открылось окно атаки
+export const menuAliveKey = () => `qf-menu-alive-${OBR.player.id}`; // окно атаки сейчас открыто: метка времени (каждые 0,5 с)
 
 // ───────── окно результатов бросков поверх карты (toast.html) ─────────
 export const TOAST_ID = `${ID}/toast`;
@@ -37,14 +38,14 @@ export const TOAST_ID = `${ID}/toast`;
 export const toastAliveKey = () => `qf-toast-alive-${OBR.player.id}`; // окно открыто: метка времени (каждые 0,5 с)
 export const toastBootKey = () => `qf-toast-boot-${OBR.player.id}`; // записи, с которыми окно открывается
 export const TOAST_WIDTH = 400;
-/** side: "left" | "right" | "center" — в каком верхнем углу (см. toastSide в results.js). */
-export function toastConfig(viewportWidth, side = "center") {
+/** side: "left" | "right" — в каком верхнем углу (см. toastSide в results.js). */
+export function toastConfig(viewportWidth, side = "right") {
   const MARGIN = 16;
-  const left = side === "left" ? MARGIN : side === "right" ? viewportWidth - MARGIN : Math.round(viewportWidth / 2);
-  const horizontal = side === "left" ? "LEFT" : side === "right" ? "RIGHT" : "CENTER";
+  const left = side === "left" ? MARGIN : viewportWidth - MARGIN;
+  const horizontal = side === "left" ? "LEFT" : "RIGHT";
   return {
     id: TOAST_ID,
-    url: new URL("../toast.html?v=1.6.2", import.meta.url).href,
+    url: new URL("../toast.html?v=1.6.3", import.meta.url).href,
     width: TOAST_WIDTH,
     height: 140,
     anchorReference: "POSITION",

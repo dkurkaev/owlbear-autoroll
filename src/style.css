@@ -202,36 +202,57 @@ summary { cursor: pointer; color: var(--fg2); }
 .spell .has { color: var(--ok); font-weight: 700; }
 .spell-lvl { position: sticky; top: 0; z-index: 1; padding: 5px 10px; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg2); background: var(--bg2); border-bottom: 1px solid var(--line); }
 
-/* окно атаки (правый клик) — узкое, около 255px; высоту подгоняет menu.js */
+/* окно атаки (правый клик) — Owlbear даёт ~255px ширины; всё плотно, высоту подгоняет menu.js */
 html:has(.menu-body), .menu-body { background: transparent; }
-#menu { display: flex; flex-direction: column; gap: 6px; max-height: 100vh; padding: 8px; font-size: 12px; }
-#menu .row { margin: 0; gap: 6px; }
-#menu .who { flex: 1; min-width: 0; padding: 4px 24px 4px 6px; font-weight: 600; text-overflow: ellipsis; }
-#menu .who-one { display: block; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#menu .swap { flex: none; padding: 3px 8px; font-size: 13px; }
+#menu { display: flex; flex-direction: column; gap: 5px; max-height: 100vh; padding: 6px 7px 7px; font-size: 12px; }
+#menu .row { margin: 0; gap: 5px; }
+#menu .who { flex: 1; min-width: 0; padding: 3px 22px 3px 6px; font-weight: 600; text-overflow: ellipsis; background-position: right 7px center; }
+#menu .who-one { display: block; padding: 3px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#menu .swap { flex: none; padding: 2px 7px; font-size: 13px; }
 #menu .swap:disabled { opacity: 0.35; cursor: default; }
 #menu .tgt-row { justify-content: space-between; }
 #menu .tgt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-#menu .chip-btn.aoe { flex: none; }
-#menu .segs { margin: 0; }
-#menu .seg { padding: 4px 2px; font-size: 11px; }
+/* одна строка: три d20 (помеха / обычно / преимущество) и вкладки значками */
+#menu .bar { display: flex; align-items: stretch; gap: 6px; }
+#menu .ico { display: inline-flex; width: 16px; height: 16px; }
+#menu .ico svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+#menu .segs.dice { flex: none; margin: 0; }
+#menu .seg.die { display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 3px 0; color: var(--fg2); }
+#menu .seg.die .ico { opacity: 0.6; }
+#menu .seg.die .face { fill: currentColor; fill-opacity: 0.3; }
+#menu .seg.die.dis { color: var(--danger); }
+#menu .seg.die.adv { color: var(--ok); }
+#menu .seg.die.on { color: var(--fg); background: color-mix(in srgb, var(--accent) 30%, transparent); border-color: var(--accent); }
+#menu .seg.die.dis.on { color: var(--danger); background: color-mix(in srgb, var(--danger) 22%, transparent); border-color: var(--danger); }
+#menu .seg.die.adv.on { color: var(--ok); background: color-mix(in srgb, var(--ok) 22%, transparent); border-color: var(--ok); }
+#menu .seg.die.on .ico { opacity: 1; }
+#menu .seg.die.on .face { fill-opacity: 0.55; }
+#menu .tabs { flex: 1; min-width: 0; display: flex; border-bottom: 1px solid var(--line); }
+#menu .tab { display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 2px 2px 3px; font-size: 11px; }
+#menu .tab .n { font-variant-numeric: tabular-nums; }
+#menu .tab.none:not(.active) { opacity: 0.45; }
+#menu .body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+
+/* действия — строками: название слева, коротко бонус и урон справа */
+#menu .list { display: flex; flex-direction: column; gap: 3px; }
+/* имя и кратко в одну строку; не помещаются — краткое уходит на вторую строку, имя не режем */
+#menu .act-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: 1px; width: 100%; padding: 4px 7px; text-align: left; border-radius: 7px; }
+#menu .act-row .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#menu .act-row .uses { flex: none; font-size: 10px; color: var(--fg2); }
+#menu .act-row .br { flex: 0 1 auto; margin-left: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--fg2); }
+#menu .act-row.spent { opacity: 0.5; }
+#menu .lvl { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; font-size: 10.5px; color: var(--fg2); text-transform: uppercase; letter-spacing: 0.05em; }
+#menu .dots { letter-spacing: 1px; color: var(--fg); text-transform: none; }
+#menu .conc { padding: 3px 6px; border-radius: 7px; background: color-mix(in srgb, var(--accent) 18%, transparent); justify-content: space-between; }
+#menu .hint, #menu .empty { margin: 2px 0; padding: 0; text-align: left; color: var(--fg2); font-size: 12px; }
+
 /* добавки к удару — выбираются до атаки (кара с уровнем ячейки, скрытая атака) */
-#menu .riders { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin: 0 0 2px; }
-#menu .rider-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-#menu .rider-name { flex-basis: 100%; font-size: 11px; font-weight: 600; color: var(--fg2); }
-#menu .chip-btn { padding: 3px 8px; font-size: 11px; border-radius: 999px; }
+#menu .riders { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0; }
+#menu .rider-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#menu .rider-name { flex-basis: 100%; font-size: 10.5px; font-weight: 600; color: var(--fg2); }
+#menu .chip-btn { padding: 2px 7px; font-size: 11px; border-radius: 999px; }
 #menu .chip-btn b { font-weight: 700; }
 #menu .chip-btn.on { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
 #menu .chip-btn small.left { opacity: 0.75; font-size: 10px; }
 #menu .chip-btn:disabled { opacity: 0.4; cursor: default; }
-#menu .tabs { display: flex; border-bottom: 1px solid var(--line); }
-#menu .tab { padding: 5px 2px; font-size: 12px; }
-#menu .body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-#menu .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#menu .act { min-height: 0; padding: 5px 7px; gap: 2px; }
-#menu .act b { font-size: 12px; line-height: 1.2; }
-#menu .act > small { font-size: 10.5px; line-height: 1.25; }
-#menu .lvl { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--fg2); text-transform: uppercase; letter-spacing: 0.05em; }
-#menu .dots { letter-spacing: 1px; color: var(--fg); text-transform: none; }
-#menu .conc { padding: 4px 6px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 18%, transparent); justify-content: space-between; }
-#menu .hint, #menu .empty { margin: 2px 0; padding: 0; text-align: left; color: var(--fg2); font-size: 12px; }
+#menu .chip-btn.aoe { flex: none; }

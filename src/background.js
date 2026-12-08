@@ -6,9 +6,9 @@
 // 3) У игрока — показывает мастеру своего персонажа (метаданные игрока в Owlbear): ставит его на карту мастер.
 // Хиты над токенами рисует Stat Bubbles for D&D — мы пишем хиты в его поля и своих подписей не делаем.
 import OBR from "../vendor/obr-sdk.js";
-import { entrySummary } from "./engine.js?v=1.6.2";
-import { toastSide } from "./results.js?v=1.6.2";
-import * as S from "./shared.js?v=1.6.2";
+import { entrySummary } from "./engine.js?v=1.6.3";
+import { toastSide } from "./results.js?v=1.6.3";
+import * as S from "./shared.js?v=1.6.3";
 
 let role = "PLAYER";
 
@@ -48,7 +48,8 @@ async function showResult(entry) {
   S.store.set(S.toastBootKey(), [{ ...entry, _at: Date.now() }, ...boot].slice(0, 3));
   try {
     const vw = await OBR.viewport.getWidth();
-    const side = toastSide(await selectionScreenX(), vw);
+    const menuOpen = Date.now() - S.store.get(S.menuAliveKey(), 0) < 1500; // у меня открыто окно по ПКМ
+    const side = toastSide(menuOpen ? await selectionScreenX() : NaN, vw);
     const alive = Date.now() - S.store.get(S.toastAliveKey(), 0) < 1500;
     if (alive && side === toastSideNow) return; // окно уже открыто там, где нужно, — запись оно получит само
     if (alive) await OBR.popover.close(S.TOAST_ID); // переезжает на другую сторону (карточки — из очереди)
