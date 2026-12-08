@@ -3,7 +3,7 @@
 //
 // Хиты, максимум, временные хиты и КД живут в Stat Bubbles for D&D: он их и рисует.
 // Мы читаем их оттуда и пишем туда же; в своём состоянии держим только ячейки, умения, концентрацию.
-import { parseSheet, ensureState } from "./engine.js?v=1.6.0";
+import { parseSheet, ensureState } from "./engine.js?v=1.6.1";
 
 export const ID = "dnd-autoroll";
 export const K = {
@@ -100,6 +100,57 @@ export function statusWord(state) {
   return "тяжело ранен";
 }
 
+// ───────── шаблоны AoE Shapes (David Severwright) ─────────
+// Шаблон на карте — общий PATH «AoE Area» (слой DRAWING) с metadata.createdBy = AOE_ID. Его commands —
+// многоугольники ровно тех клеток, что подсвечены (MOVE=0, LINE=1, …, CLOSE=5), координаты — от position.
+export const AOE_ID = "uk.co.davidsev.owlbear-aoe2";
+export const isAoeArea = (it) => it?.type === "PATH" && it.name === "AoE Area" && it.metadata?.createdBy === AOE_ID;
+
+/** Многоугольники шаблона в координатах сцены (с учётом position, scale, rotation). */
+export function aoePolygons(it) {
+  const { x: px, y: py } = it.position || { x: 0, y: 0 };
+  const sx = it.scale?.x ?? 1;
+  const sy = it.scale?.y ?? 1;
+  const rad = ((it.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const at = (x, y) => ({ x: px + x * sx * cos - y * sy * sin, y: py + x * sx * sin + y * sy * cos });
+  const polys = [];
+  let cur = null;
+  for (const c of it.commands || []) {
+    if (c[0] === 0) polys.push((cur = [at(c[1], c[2])]));
+    else if (c[0] >= 1 && c[0] <= 4 && cur) cur.push(at(c[c.length - (c[0] === 3 ? 3 : 2)], c[c.length - (c[0] === 3 ? 2 : 1)]));
+  }
+  return polys.filter((p) => p.length >= 3);
+}
+
+/** Точка внутри шаблона (правило «чёт-нечет» по всем контурам — дыры тоже учитываются). */
+export function insideAoe(pt, polys) {
+  let inside = false;
+  for (const poly of polys)
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i];
+      const b = poly[j];
+      if (a.y > pt.y !== b.y > pt.y && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    }
+  return inside;
+}
+
+/** Последний шаблон, который положил этот игрок (мастер — любой последний). */
+export function latestAoe(items, meId, gm = false) {
+  return (
+    items
+      .filter((i) => isAoeArea(i) && (gm || i.createdUserId === meId))
+      .sort((a, b) => String(b.lastModified || "").localeCompare(String(a.lastModified || "")) || (b.zIndex || 0) - (a.zIndex || 0))[0] || null
+  );
+}
+
+/** Токены, чей центр внутри шаблона. */
+export function tokensInAoe(area, tokens) {
+  const polys = aoePolygons(area);
+  return tokens.filter((t) => t.position && insideAoe(t.position, polys));
+}
+
 // ───────── кто атакует и кого ─────────
 
 /**
@@ -109,11 +160,12 @@ export function statusWord(state) {
  *    на карте один — он; у мастера — последний выделенный им монстр;
  *  • клик правой по самому атакующему — без цели (лечение себя и т.п.);
  *  • выделили своего, потом Shift+клик по целям — атакует первый выделенный;
- *  • forced — после ⇄ (атакующий и цель поменялись местами), пока выделение не изменилось.
+ *  • forced — после ⇄ (атакующий и цель поменялись местами), пока выделение не изменилось;
+ *  • aoe — id токенов внутри шаблона AoE Shapes: тогда цели — они (кроме самого атакующего).
  * cs: Map id → участник с листом; items: Map id → предмет; me: { id, gm }.
  * Возвращает { actor, targets, actors } — actors: кем можно атаковать (для выпадающего списка).
  */
-export function resolveAttack({ sel, cs, items, me, active, forced = null }) {
+export function resolveAttack({ sel, cs, items, me, active, forced = null, aoe = null }) {
   const mine = (c) => !!c?.sheet && (me.gm || c.owner === me.id);
   const actors = [...cs.values()]
     .filter(mine)
@@ -135,6 +187,7 @@ export function resolveAttack({ sel, cs, items, me, active, forced = null }) {
     actor = first;
     targetIds = ids.slice(1);
   }
+  if (aoe) targetIds = aoe;
   const targets = targetIds
     .filter((id) => id !== actor?.id)
     .map((id) => cs.get(id) || (items.get(id) ? bareTarget(items.get(id)) : null))

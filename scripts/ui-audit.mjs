@@ -275,14 +275,37 @@ try {
   const w1 = await whoText(f);
   if (!w1.includes("Тень")) issues.push(`m07: игрок выделил Тень, а атакует «${w1.trim()}»`);
   await menu(pl, f, "m07-player-menu-last-selected");
-  // попадание (кубик подменён на 20 — крит): под ударом кнопки добавок, у Тени — «Скрытая атака»
+  // добавка выбирается ДО удара: промах (кубик 1) — выбор остаётся; попадание (20) — срабатывает и сбрасывается
+  await click(f, "#menu .chip-btn", "Скрытая атака");
+  await menu(pl, f, "m07b-player-menu-rider-armed");
+  await f.evaluate(() => (Math.random = () => 0));
+  await click(f, "button.act", "Рапира");
+  if (!(await f.$("#menu .chip-btn.on"))) issues.push("m07b: после промаха выбор «Скрытой атаки» сбросился");
   await f.evaluate(() => (Math.random = () => 0.999));
   await click(f, "button.act", "Рапира");
-  if (!(await f.$("#menu .offer"))) issues.push("m07b: после попадания нет кнопок добавок (Скрытая атака)");
-  await menu(pl, f, "m07b-player-menu-hit-offer");
-  await click(f, "#menu .offer button", "Скрытая атака");
-  if (await f.$("#menu .offer")) issues.push("m07b: добавка применена, а кнопка осталась");
+  if (await f.$("#menu .chip-btn.on")) issues.push("m07b: добавка сработала, а выбор не сбросился");
   await popover(pl, "t03-result-rider");
+  // Шаблон AoE Shapes (игрок положил его на гоблинов 1 и 2): «◬ по шаблону» — цели все внутри
+  await pl.evaluate(() => {
+    const st = JSON.parse(localStorage.getItem("mock-obr-state"));
+    st.items.push({
+      id: "aoe1", type: "PATH", name: "AoE Area", layer: "DRAWING", visible: true, locked: false, createdUserId: "pl-1",
+      lastModified: new Date().toISOString(), zIndex: 5, position: { x: 480, y: 40 }, rotation: 0, scale: { x: 1, y: 1 },
+      metadata: { createdBy: "uk.co.davidsev.owlbear-aoe2" }, commands: [[0, 0, 0], [1, 200, 0], [1, 200, 320], [1, 0, 320], [5]],
+    });
+    localStorage.setItem("mock-obr-state", JSON.stringify(st));
+    window.dispatchEvent(new StorageEvent("storage", { key: "mock-obr-state" }));
+  });
+  await wait(400);
+  f = await menuOn(pl, "gob3");
+  await click(f, "#menu .chip-btn", "◬ по шаблону");
+  const aoeTgt = await f.$eval(".tgt", (e) => e.textContent);
+  if (!aoeTgt.includes("Гоблин 1") || !aoeTgt.includes("Гоблин 2") || aoeTgt.includes("Goblin")) issues.push(`m07c: по шаблону цели «${aoeTgt}» (ожидались гоблины 1 и 2)`);
+  await menu(pl, f, "m07c-player-menu-aoe");
+  await click(f, "button.act", "Рапира");
+  await popover(pl, "t04-result-aoe");
+  await click(f, "#menu .chip-btn", "◬ по шаблону");
+
   // правый клик по своему другому листу — это цель, атакующий не меняется
   f = await menuOn(pl, "hero");
   const w2 = await whoText(f);

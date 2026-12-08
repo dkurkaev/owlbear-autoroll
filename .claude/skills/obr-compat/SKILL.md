@@ -72,11 +72,16 @@ description: Обязательная совместимость «Автобр�
    - правый клик по токену: наше окно, Marked! и Stat Bubbles помещаются, наше без пустоты.
    Не проверено в комнате — так и скажи пользователю, не пиши «совместимо» по одним тестам.
 
-## Возможности на будущее (без просьбы пользователя не делать)
+## Как мы используем AoE Shapes (только читаем)
 
-- **AoE Shapes → цели заклинания:** найти PATH с `name === "AoE Area"` и
-  `metadata.createdBy === "uk.co.davidsev.owlbear-aoe2"`, прибавить `position` к точкам `commands`
-  и проверить, какие токены внутри. Поворот и масштаб фигуры ненадёжны.
+Цели по шаблону: PATH с `name === "AoE Area"` и `metadata.createdBy === "uk.co.davidsev.owlbear-aoe2"`
+(`isAoeArea`), контуры `commands` (MOVE=0, LINE=1, QUAD/CONIC/CUBIC — берём конечную точку, CLOSE=5)
+со сдвигом на `position` (и `scale`/`rotation`, хотя у самого расширения они ненадёжны), проверка
+«чёт-нечет» центра токена (`aoePolygons`, `insideAoe`, `tokensInAoe`). Шаблон — последний по
+`lastModified`, положенный этим игроком (`createdUserId`). Шаблоны мы не создаём, не меняем и не
+удаляем. Тест — в `tests/compat.test.mjs`.
+
+## Возможности на будущее (без просьбы пользователя не делать)
 - **Marked! → концентрация меткой:** широковещательный канал `com.battle-system.marked-connect`,
   `[{ TokenId, LabelName, Show, Color?, Direction? }]`, `destination: "LOCAL"`; работает, только если
   мастер хоть раз сохранил настройки Marked!.

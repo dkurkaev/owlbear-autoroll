@@ -6,17 +6,19 @@
 //  • выделили сначала своего, потом Shift+клик по целям — ходит первый выделенный;
 //  • ⇄ меняет местами: цель становится атакующим, а атакующий — целью.
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.6.0";
-import * as S from "./shared.js?v=1.6.0";
+import * as E from "./engine.js?v=1.6.1";
+import * as S from "./shared.js?v=1.6.1";
 
 const st = {
   me: null,
   sel: [],
   items: [],
   mode: 0,
-  offer: null, // после попадания: { actorId, hits, used } — можно добавить кару, скрытую атаку…
+  riderSel: new Map(), // добавки, выбранные ДО удара: индекс добавки → уровень ячейки (0 — без ячейки)
   busy: false,
   forced: null, // после ⇄: { actor, targets, sel }
+  areas: [], // шаблоны AoE Shapes на карте
+  aoe: false, // цели — все внутри последнего шаблона
 };
 
 function h(tag, props = {}, ...kids) {
@@ -36,17 +38,20 @@ function h(tag, props = {}, ...kids) {
 async function load() {
   st.sel = (await OBR.player.getSelection()) || [];
   st.items = await OBR.scene.items.getItems(S.isToken);
+  st.areas = await OBR.scene.items.getItems(S.isAoeArea); // шаблоны AoE Shapes
 }
 
 const isGM = () => st.me.role === "GM";
 
-function combatants() {
-  const cs = new Map();
-  for (const it of st.items) {
-    const c = S.toCombatant(it);
-    if (c?.sheet) cs.set(it.id, c);
-  }
-  return cs;
+/** Последний шаблон AoE Shapes этого игрока (у мастера — любой последний). */
+const aoeArea = () => S.latestAoe(st.areas || [], st.me.id, isGM());
+
+/** Токены внутри шаблона, если включено «по шаблону»; игроку — только видимые. */
+function aoeIds() {
+  const area = st.aoe && aoeArea();
+  if (!area) return null;
+  const tokens = st.items.filter((t) => isGM() || t.visible !== false);
+  return S.tokensInAoe(area, tokens).map((t) => t.id);
 }
 
 function resolve() {
@@ -56,13 +61,13 @@ function resolve() {
     const c = S.toCombatant(it);
     if (c?.sheet) cs.set(it.id, c);
   }
-  return S.resolveAttack({ sel: st.sel, cs, items, me: { id: st.me.id, gm: isGM() }, active: S.store.get(S.actorKey(), null), forced: st.forced });
+  return S.resolveAttack({ sel: st.sel, cs, items, me: { id: st.me.id, gm: isGM() }, active: S.store.get(S.actorKey(), null), forced: st.forced, aoe: aoeIds() });
 }
 
 function setActive(id) {
   S.store.set(S.actorKey(), id || null);
   st.forced = null;
-  st.offer = null;
+  st.riderSel.clear();
 }
 
 async function run(make) {
@@ -88,42 +93,43 @@ async function run(make) {
 
 const act = (name) =>
   run(({ actor, targets }) => {
-    const res = E.performAction({ actor, targets, actionName: name, mode: st.mode });
-    // попадания атакой — к ним можно добавить кару, скрытую атаку и т.п. (кнопки появятся в окне)
-    const spell = actor.sheet.actions.find((x) => x.name === name)?.spell;
-    st.offer = !spell && res.hits?.length && actor.sheet.riders.length ? { actorId: actor.id, hits: res.hits, used: new Set() } : null;
+    const riders = [...st.riderSel].map(([rider, level]) => ({ rider, level }));
+    const res = E.performAction({ actor, targets, actionName: name, mode: st.mode, riders });
+    // попал — добавка потрачена, выбор сбрасываем; промах — ячейка цела, выбор остаётся на следующий удар
+    if (res.ridersUsed) st.riderSel.clear();
     return res;
   });
 
-/** Добавка к уже случившемуся попаданию hits[hitIndex]. */
-const addRider = (hitIndex, opt) =>
-  run(({ actor }) => {
-    const hit = st.offer?.hits[hitIndex];
-    const target = hit && combatants().get(hit.targetId);
-    if (!hit || !target) return null;
-    st.offer.used.add(`${hitIndex}:${opt.rider}`);
-    return E.applyRider({ actor, target, rider: opt.rider, level: opt.level, hit });
-  });
-
-/** Кнопки добавок под последним ударом: «Божественная кара · 1 ур. +2d8», «Скрытая атака +3d6». */
-function offerView(actor) {
-  const o = st.offer;
-  if (!o || o.actorId !== actor.id) return null;
+/**
+ * Добавки к удару — выбираются ДО атаки: «Божественная кара: 1 ур. +2d8 · 2 ур. +3d8» (уровни с ячейками),
+ * «Скрытая атака +3d6». Срабатывают, только если удар попал.
+ */
+function ridersView(actor) {
+  const riders = actor.sheet.riders;
+  if (!riders.length) return null;
   const opts = E.riderOptions(actor);
-  const rows = o.hits
-    .map((hit, i) => {
-      const left = opts.filter((x) => !o.used.has(`${i}:${x.rider}`));
-      if (!left.length) return null;
-      const label = `${o.hits.length > 1 ? `${i + 1}-й удар · ` : ""}попадание по «${hit.target}»${hit.crit ? " · КРИТ" : ""}`;
+  const toggle = (i, level) => {
+    st.riderSel.get(i) === level ? st.riderSel.delete(i) : st.riderSel.set(i, level);
+    render();
+  };
+  return h(
+    "div",
+    { class: "riders" },
+    riders.map((r, i) => {
+      const mine = opts.filter((o) => o.rider === i);
+      // выбранного уровня больше нет (ячейки кончились) — сбросить выбор
+      if (st.riderSel.has(i) && !mine.some((o) => o.level === st.riderSel.get(i))) st.riderSel.delete(i);
+      const chip = (o, label) =>
+        h("button", { class: `chip-btn ${st.riderSel.get(i) === o.level ? "on" : ""}`, title: "сработает, если удар попадёт", onclick: () => toggle(i, o.level) }, label, h("b", {}, ` +${o.dice}`));
+      if (!r.level) return h("div", { class: "rider-row" }, mine.map((o) => chip(o, r.name)));
       return h(
         "div",
-        { class: `offer ${hit.crit ? "crit" : ""}` },
-        h("div", { class: "offer-head" }, label),
-        h("div", { class: "offer-btns" }, left.map((x) => h("button", { class: "mini", disabled: st.busy, onclick: () => addRider(i, x) }, `${x.label} `, h("b", {}, `+${x.dice}`)))),
+        { class: "rider-row" },
+        h("span", { class: "rider-name" }, r.name),
+        mine.length ? mine.map((o) => chip(o, `${o.level} ур.`)) : h("span", { class: "hint" }, "нет ячеек"),
       );
-    })
-    .filter(Boolean);
-  return rows.length ? rows : null;
+    }),
+  );
 }
 
 function stateEntry(actor, title, icon, state) {
@@ -201,7 +207,7 @@ function render() {
           actors.map((c) => h("option", { value: c.id, selected: c.id === actor?.id }, `${icon(c)} ${c.name}`)),
         );
   // ⇄: цель становится атакующим (если вы ею управляете), атакующий — целью.
-  const swapTo = targets.length === 1 && mine(targets[0]) ? targets[0] : null;
+  const swapTo = !st.aoe && targets.length === 1 && mine(targets[0]) ? targets[0] : null;
   const swap = h(
     "button",
     {
@@ -211,7 +217,7 @@ function render() {
       onclick: () => {
         S.store.set(S.actorKey(), swapTo.id);
         st.forced = { actor: swapTo.id, targets: actor ? [actor.id] : [], sel: [...st.sel] };
-        st.offer = null;
+        st.riderSel.clear();
         render();
       },
     },
@@ -219,7 +225,22 @@ function render() {
   );
   const tgtText = targets.map((t) => t.name).join(", ");
   const head = h("div", { class: "row head" }, who, swap);
-  const tgt = h("div", { class: "tgt", title: tgtText }, targets.length ? `→ ${tgtText}` : actor ? "без цели" : "");
+  // Шаблон AoE Shapes на карте — можно бить по всем, кто внутри (огненный шар, дыхание дракона…)
+  const area = aoeArea();
+  const aoeBtn = area
+    ? h(
+        "button",
+        { class: `chip-btn aoe ${st.aoe ? "on" : ""}`, title: "цели — все токены внутри вашего последнего шаблона AoE Shapes", onclick: () => ((st.aoe = !st.aoe), (st.forced = null), render()) },
+        "◬ по шаблону",
+      )
+    : null;
+  if (st.aoe && !area) st.aoe = false;
+  const tgt = h(
+    "div",
+    { class: "row tgt-row" },
+    h("span", { class: "tgt", title: tgtText }, targets.length ? `${st.aoe ? "◬" : "→"} ${tgtText}` : st.aoe ? "◬ в шаблоне никого" : actor ? "без цели" : ""),
+    aoeBtn,
+  );
 
   if (!actor) {
     app.replaceChildren(
@@ -240,9 +261,8 @@ function render() {
       head,
       tgt,
       h("div", { class: "segs" }, seg(-1, "Помеха"), seg(0, "Обычно"), seg(1, "Преим.")),
-      ...(offerView(actor) || []),
       h("nav", { class: "tabs" }, tabBtn("weapons", "Атаки"), tabBtn("spells", nSpells ? `Заклинания · ${nSpells}` : "Заклинания")),
-      h("div", { class: "body" }, tab === "spells" ? spellsView(actor) : weaponsView(actor)),
+      h("div", { class: "body" }, tab === "spells" ? spellsView(actor) : [ridersView(actor), weaponsView(actor)]),
     ].filter(Boolean),
   );
   fitHeight();

@@ -40,6 +40,7 @@
       #ctx .head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 15px; color: #fff; background: #3c3f4c; }
       #ctx .head img { width: 20px; height: 20px; }
       #ctx iframe { display: block; width: 255px; height: 300px; border: 0; background: transparent; }
+      #map svg.aoe { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       #map .popover { position: absolute; border: 0; background: transparent; z-index: 6; }
       #toasts { width: 1000px; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
       #toasts div { padding: 7px 12px; border-radius: 10px; background: rgba(34,38,57,.96); color: #fff; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
@@ -73,8 +74,18 @@
       document.getElementById("reset").onclick = resetMock;
 
       function draw() {
-        map.querySelectorAll(".tok").forEach((t) => t.remove());
+        map.querySelectorAll(".tok, svg.aoe").forEach((t) => t.remove());
+        // шаблоны AoE Shapes — PATH «AoE Area»: рисуем контур клеток
+        for (const it of mockState.shared.items.filter((i) => i.type === "PATH" && i.name === "AoE Area")) {
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("class", "aoe");
+          let d = "";
+          for (const c of it.commands) d += c[0] === 0 ? `M${c[1] + it.position.x},${c[2] + it.position.y}` : c[0] === 1 ? `L${c[1] + it.position.x},${c[2] + it.position.y}` : c[0] === 5 ? "Z" : "";
+          svg.innerHTML = `<path d="${d}" fill="rgba(255,120,60,.28)" stroke="rgba(255,140,80,.9)" stroke-width="3" fill-rule="evenodd"/>`;
+          map.prepend(svg);
+        }
         for (const it of mockState.shared.items) {
+          if (it.type !== "IMAGE") continue;
           if (mockState.ROLE !== "GM" && !it.visible) continue;
           const sheet = it.metadata["dnd-autoroll/sheet"];
           const d = document.createElement("div");

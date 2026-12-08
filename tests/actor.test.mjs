@@ -25,8 +25,8 @@ function ctx(list = scene) {
   }
   return { items, cs };
 }
-const run = (sel, { me = { id: "pl", gm: false }, active = null, forced = null, list } = {}) => {
-  const r = T.resolveAttack({ sel, ...ctx(list), me, active, forced });
+const run = (sel, { me = { id: "pl", gm: false }, active = null, forced = null, aoe = null, list } = {}) => {
+  const r = T.resolveAttack({ sel, ...ctx(list), me, active, forced, aoe });
   return { actor: r.actor?.id ?? null, targets: r.targets.map((t) => t.id), actors: r.actors.map((a) => a.id) };
 };
 
@@ -78,4 +78,10 @@ test("последний выбранный — первый свой токен
   assert.equal(T.ownInSelection(["gob1", "owl", "viktor"], cs, "pl"), "owl");
   assert.equal(T.ownInSelection(["gob1", "ten"], cs, "pl"), null);
   assert.equal(T.ownInSelection(["gob2"], cs, "gm"), "gob2");
+});
+
+test("по шаблону AoE — цели все внутри, кроме самого атакующего", () => {
+  const r = run(["gob1"], { active: "viktor", aoe: ["gob1", "gob2", "viktor"] });
+  assert.equal(r.actor, "viktor");
+  assert.deepEqual(r.targets, ["gob1", "gob2"]);
 });

@@ -85,3 +85,22 @@ test("свет Dynamic Fog на токене не мешает читать ли
   assert.equal(c.sheet.name, "Гоблин");
   assert.deepEqual(c.state.hp, { cur: 5, max: 7, temp: 0 });
 });
+
+test("AoE Shapes: цели — токены, чей центр внутри шаблона", () => {
+  // «AoE Area»: две клетки 100×100 (квадрат 200×100) и отдельная клетка; координаты — от position
+  const area = {
+    id: "a", type: "PATH", name: "AoE Area", layer: "DRAWING", createdUserId: "pl", lastModified: "2026-12-09T10:00:00Z",
+    position: { x: 400, y: 100 }, rotation: 0, scale: { x: 1, y: 1 }, metadata: { createdBy: T.AOE_ID },
+    commands: [[0, 0, 0], [1, 200, 0], [1, 200, 100], [1, 0, 100], [5], [0, 300, 0], [1, 400, 0], [1, 400, 100], [1, 300, 100], [5]],
+  };
+  assert.ok(T.isAoeArea(area));
+  assert.ok(!T.isAoeArea({ ...area, name: "AoE Outline" }));
+  const toks = [img("in1", "CHARACTER", {}, { position: { x: 450, y: 150 } }), img("in2", "CHARACTER", {}, { position: { x: 750, y: 150 } }),
+    img("gap", "CHARACTER", {}, { position: { x: 650, y: 150 } }), img("out", "CHARACTER", {}, { position: { x: 450, y: 250 } })];
+  assert.deepEqual(T.tokensInAoe(area, toks).map((t) => t.id), ["in1", "in2"]);
+  // последний шаблон своего игрока; мастеру — любой последний
+  const older = { ...area, id: "old", lastModified: "2026-12-09T09:00:00Z" };
+  const other = { ...area, id: "x", createdUserId: "pl2", lastModified: "2026-12-09T11:00:00Z" };
+  assert.equal(T.latestAoe([older, area, other], "pl").id, "a");
+  assert.equal(T.latestAoe([older, area, other], "gm", true).id, "x");
+});

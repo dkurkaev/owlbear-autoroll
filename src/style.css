@@ -210,16 +210,18 @@ html:has(.menu-body), .menu-body { background: transparent; }
 #menu .who-one { display: block; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #menu .swap { flex: none; padding: 3px 8px; font-size: 13px; }
 #menu .swap:disabled { opacity: 0.35; cursor: default; }
-#menu .tgt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#menu .tgt-row { justify-content: space-between; }
+#menu .tgt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#menu .chip-btn.aoe { flex: none; }
 #menu .segs { margin: 0; }
 #menu .seg { padding: 4px 2px; font-size: 11px; }
-/* после попадания — добавки к этому удару (кара, скрытая атака) */
-#menu .offer { display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-#menu .offer.crit { border-color: #d4a72c; background: color-mix(in srgb, #d4a72c 14%, transparent); }
-#menu .offer-head { font-size: 11px; font-weight: 600; color: var(--fg2); }
-#menu .offer-btns { display: flex; flex-wrap: wrap; gap: 5px; }
-#menu .offer-btns button { padding: 3px 7px; font-size: 11px; }
-#menu .offer-btns b { font-weight: 700; }
+/* добавки к удару — выбираются до атаки (кара с уровнем ячейки, скрытая атака) */
+#menu .riders { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin: 0 0 2px; }
+#menu .rider-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+#menu .rider-name { font-size: 11px; font-weight: 600; color: var(--fg2); margin-right: 2px; }
+#menu .chip-btn { padding: 3px 8px; font-size: 11px; border-radius: 999px; }
+#menu .chip-btn b { font-weight: 700; }
+#menu .chip-btn.on { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
 #menu .tabs { display: flex; border-bottom: 1px solid var(--line); }
 #menu .tab { padding: 5px 2px; font-size: 12px; }
 #menu .body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
