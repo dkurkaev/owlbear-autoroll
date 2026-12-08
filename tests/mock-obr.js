@@ -204,6 +204,8 @@ const OBR = {
     getWidth: async () => 0,
   },
   viewport: {
+    getPosition: async () => ({ x: 0, y: 0 }),
+    getScale: async () => 1,
     getWidth: async () => document.getElementById("map")?.clientWidth || window.innerWidth,
     getHeight: async () => document.getElementById("map")?.clientHeight || window.innerHeight,
   },

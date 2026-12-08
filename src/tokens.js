@@ -3,7 +3,7 @@
 //
 // Хиты, максимум, временные хиты и КД живут в Stat Bubbles for D&D: он их и рисует.
 // Мы читаем их оттуда и пишем туда же; в своём состоянии держим только ячейки, умения, концентрацию.
-import { parseSheet, ensureState } from "./engine.js";
+import { parseSheet, ensureState } from "./engine.js?v=1.5.1";
 
 export const ID = "dnd-autoroll";
 export const K = {

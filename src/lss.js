@@ -6,7 +6,7 @@
 // СЛ и бонус атаки заклинаний, список атак (weaponsList), ресурсы (как счётчики использований).
 // Чего нет в экспорте: тексты заклинаний — LSS хранит только их ID, их нужно добавить вручную.
 
-import { ABILITIES, SKILLS, knownDamageType, parseDice } from "./engine.js";
+import { ABILITIES, SKILLS, knownDamageType, parseDice } from "./engine.js?v=1.5.1";
 
 const num = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : NaN;

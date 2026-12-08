@@ -24,3 +24,11 @@ test("пути в манифесте идут от корня сайта и ве
     assert.ok(existsSync(new URL(p.slice(PREFIX.length), ROOT)), `${k}: нет файла ${p}`);
   }
 });
+
+test("все адреса файлов помечены текущей версией (браузер не смешивает версии из кэша)", async () => {
+  const { FILES, stamp } = await import("../scripts/release.mjs");
+  for (const f of FILES) {
+    const text = readFileSync(new URL(f, ROOT), "utf8");
+    assert.equal(stamp(text, m.version), text, `${f}: есть ссылка без ?v=${m.version} — запустите npm run release`);
+  }
+});

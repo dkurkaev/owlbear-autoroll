@@ -6,8 +6,9 @@
 // 3) У игрока — показывает мастеру своего персонажа (метаданные игрока в Owlbear): ставит его на карту мастер.
 // Хиты над токенами рисует Stat Bubbles for D&D — мы пишем хиты в его поля и своих подписей не делаем.
 import OBR from "../vendor/obr-sdk.js";
-import { entrySummary } from "./engine.js";
-import * as S from "./shared.js";
+import { entrySummary } from "./engine.js?v=1.5.1";
+import { toastSide } from "./results.js?v=1.5.1";
+import * as S from "./shared.js?v=1.5.1";
 
 let role = "PLAYER";
 
@@ -41,16 +42,30 @@ function trackSelection(sel) {
  * Результат броска — карточкой в своём окне поверх карты (toast.html).
  * Если окно уже открыто, оно получит запись само; если открыть не вышло — обычное уведомление Owlbear.
  */
+let toastSideNow = null;
 async function showResult(entry) {
-  if (Date.now() - S.store.get(S.toastAliveKey(), 0) < 1500) return;
   const boot = S.store.get(S.toastBootKey(), []).filter((e) => Date.now() - (e._at || 0) < 20000 && e.id !== entry.id);
   S.store.set(S.toastBootKey(), [{ ...entry, _at: Date.now() }, ...boot].slice(0, 3));
   try {
-    await OBR.popover.open(S.toastConfig(await OBR.viewport.getWidth()));
+    const vw = await OBR.viewport.getWidth();
+    const side = toastSide(await selectionScreenX(), vw);
+    const alive = Date.now() - S.store.get(S.toastAliveKey(), 0) < 1500;
+    if (alive && side === toastSideNow) return; // окно уже открыто там, где нужно, — запись оно получит само
+    if (alive) await OBR.popover.close(S.TOAST_ID); // переезжает на другую сторону (карточки — из очереди)
+    toastSideNow = side;
+    await OBR.popover.open(S.toastConfig(vw, side));
   } catch (e) {
     console.warn("[Автоброски] окно результатов:", e);
     OBR.notification.show(entrySummary(entry, role === "GM"));
   }
+}
+
+/** Экранная X выделенного (кликнутого) токена: мир × масштаб + сдвиг вида. Без выделения — NaN. */
+async function selectionScreenX() {
+  const sel = (await OBR.player.getSelection()) || [];
+  if (!sel.length) return NaN;
+  const [b, pos, scale] = await Promise.all([OBR.scene.items.getItemBounds(sel), OBR.viewport.getPosition(), OBR.viewport.getScale()]);
+  return b.center.x * scale + pos.x;
 }
 
 /** Игрок: свои листы — в метаданные игрока, чтобы мастер видел их в панели. */

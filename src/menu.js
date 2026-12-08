@@ -6,8 +6,8 @@
 //  • выделили сначала своего, потом Shift+клик по целям — ходит первый выделенный;
 //  • ⇄ меняет местами: цель становится атакующим, а атакующий — целью.
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js";
-import * as S from "./shared.js";
+import * as E from "./engine.js?v=1.5.1";
+import * as S from "./shared.js?v=1.5.1";
 
 const st = {
   me: null,

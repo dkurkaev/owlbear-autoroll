@@ -1,11 +1,11 @@
 // Панель «Автобросков» (кнопка расширения в левом верхнем углу Owlbear): персонажи, монстры, журнал.
 // В бою панель не нужна: атаки, заклинания и проверки — в меню по правому клику на токене (menu.js).
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js";
-import { isLssExport, lssCharacters, lssToSheet } from "./lss.js";
-import { searchSpells, spellToAction } from "./spells.js";
-import { renderEntry } from "./results.js";
-import * as S from "./shared.js";
+import * as E from "./engine.js?v=1.5.1";
+import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.5.1";
+import { searchSpells, spellToAction } from "./spells.js?v=1.5.1";
+import { renderEntry } from "./results.js?v=1.5.1";
+import * as S from "./shared.js?v=1.5.1";
 
 // ───────────────────────── DOM-помощник ─────────────────────────
 function h(tag, props = {}, ...kids) {

@@ -140,7 +140,8 @@
           if (f.dataset.src !== url) f.src = f.dataset.src = url;
           f.style.width = `${d.cfg.width}px`;
           f.style.height = `${d.cfg.height}px`;
-          f.style.left = `${d.cfg.anchorPosition.left - d.cfg.width / 2}px`;
+          const hz = d.cfg.transformOrigin?.horizontal || "CENTER";
+          f.style.left = `${d.cfg.anchorPosition.left - (hz === "RIGHT" ? d.cfg.width : hz === "LEFT" ? 0 : d.cfg.width / 2)}px`;
           f.style.top = `${d.cfg.anchorPosition.top}px`;
         } else if (d.op === "close") {
           popovers.get(d.id)?.remove();

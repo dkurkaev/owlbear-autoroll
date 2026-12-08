@@ -32,3 +32,10 @@ test("цвет карточки — по значку записи", () => {
   assert.equal(kindOf({ icon: "💚" }), "heal");
   assert.equal(kindOf({ icon: "?" }), "note");
 });
+
+test("окно результатов — на стороне, противоположной кликнутому токену", async () => {
+  const { toastSide } = await import("../src/results.js");
+  assert.equal(toastSide(200, 1400), "right"); // токен слева — окно справа
+  assert.equal(toastSide(1100, 1400), "left");
+  assert.equal(toastSide(NaN, 1400), "center"); // ничего не выделено
+});

@@ -119,8 +119,15 @@ async function popover(page, name) {
   if (!el) return issues.push(`${name}: окно результатов не открылось`);
   const r = await el.evaluate((e) => e.getBoundingClientRect().toJSON());
   await page.screenshot({ path: join(OUT, `${name}.png`), clip: { x: r.x - 12, y: r.y - 12, width: r.width + 24, height: r.height + 24 } });
+  // и вся «карта» — видно, где окно результатов относительно окна по ПКМ
+  const mapBox = await page.$eval("#map", (e) => e.getBoundingClientRect().toJSON());
+  await page.screenshot({ path: join(OUT, `${name}-map.png`), clip: { x: mapBox.x, y: mapBox.y, width: mapBox.width, height: Math.min(mapBox.height + 300, 1000 - mapBox.y) } });
   const frame = page.frames().find((f) => f.url().includes("toast-preview"));
   for (const p of await frame.evaluate(layoutCheck, "#toasts")) issues.push(`${name}: ${p}`);
+  // окно по ПКМ в Owlbear рисуется поверх — окно результатов не должно с ним пересекаться
+  const ctx = await page.$eval("#ctx", (e) => (e.style.display === "none" ? null : e.getBoundingClientRect().toJSON()));
+  if (ctx && r.x < ctx.x + ctx.width && ctx.x < r.x + r.width && r.y < ctx.y + ctx.height && ctx.y < r.y + r.height)
+    issues.push(`${name}: окно результатов под окном по ПКМ`);
   const gap = await frame.evaluate(() => innerHeight - document.getElementById("toasts").getBoundingClientRect().height);
   if (Math.abs(gap) > 6) issues.push(`${name}: высота окна не по карточкам (${Math.round(gap)}px)`);
   shots.push(name);
