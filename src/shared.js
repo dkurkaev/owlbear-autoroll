@@ -1,9 +1,9 @@
 // Общее для панели, меню на токенах и фонового скрипта: запись в токены, тема, журнал.
 // Ключи и разбор данных токена — в tokens.js (без зависимостей от Owlbear, проверяется тестами).
 import OBR from "../vendor/obr-sdk.js";
-import { ID, statePatch, applyPatch, canUpdate } from "./tokens.js?v=1.8.0";
+import { ID, statePatch, applyPatch, canUpdate } from "./tokens.js?v=1.9.0";
 
-export * from "./tokens.js?v=1.8.0";
+export * from "./tokens.js?v=1.9.0";
 export const CH_LOG = `${ID}/log`;
 export const CH_APPLY = `${ID}/apply`;
 export const LABEL_OF = `${ID}/label-of`;
@@ -24,7 +24,7 @@ export function menuConfig(height) {
         filter: { every: [{ key: "layer", value: "CHARACTER" }] },
       },
     ],
-    embed: { url: new URL("../menu.html?v=1.8.0", import.meta.url).href, height: Math.round(Math.max(MENU_MIN, Math.min(MENU_MAX, height))) },
+    embed: { url: new URL("../menu.html?v=1.9.0", import.meta.url).href, height: Math.round(Math.max(MENU_MIN, Math.min(MENU_MAX, height))) },
   };
 }
 export const MENU_H_KEY = "qf-menu-height";
@@ -45,7 +45,7 @@ export function toastConfig(viewportWidth, side = "right") {
   const horizontal = side === "left" ? "LEFT" : "RIGHT";
   return {
     id: TOAST_ID,
-    url: new URL("../toast.html?v=1.8.0", import.meta.url).href,
+    url: new URL("../toast.html?v=1.9.0", import.meta.url).href,
     width: TOAST_WIDTH,
     height: 140,
     anchorReference: "POSITION",
@@ -62,35 +62,36 @@ export function toastConfig(viewportWidth, side = "right") {
 export const SPELL_ID = "dnd-autoroll/spell";
 export const SPELL_WIDTH = 360;
 export const spellShowKey = () => `qf-spell-show-${OBR.player.id}`; // какое заклинание показать: { id, at }
-/** Нижний угол экрана на стороне side (там же, где окно результатов, только снизу). */
-export function spellConfig(viewportWidth, viewportHeight, side, id) {
-  const MARGIN = 16;
-  const height = Math.max(200, Math.round(viewportHeight * 0.62));
-  const horizontal = side === "left" ? "LEFT" : "RIGHT";
-  const url = new URL("../spell.html?v=1.8.0", import.meta.url);
+/** Окно карточки в точке place (см. spellCardPlace в results.js); max — предел высоты. */
+export function spellConfig(place, id) {
+  const url = new URL("../spell.html?v=1.9.0", import.meta.url);
   url.searchParams.set("id", id);
-  url.searchParams.set("max", String(height));
+  url.searchParams.set("max", String(Math.round(place.max)));
   return {
     id: SPELL_ID,
     url: url.href,
     width: SPELL_WIDTH,
-    height,
+    height: Math.round(place.max),
     anchorReference: "POSITION",
-    anchorPosition: { left: side === "left" ? MARGIN : viewportWidth - MARGIN, top: viewportHeight - MARGIN },
-    anchorOrigin: { horizontal, vertical: "BOTTOM" },
-    transformOrigin: { horizontal, vertical: "BOTTOM" },
+    anchorPosition: { left: Math.round(place.left), top: Math.round(place.top) },
+    anchorOrigin: { horizontal: place.horizontal, vertical: place.vertical },
+    transformOrigin: { horizontal: place.horizontal, vertical: place.vertical },
     disableClickAway: true,
     hidePaper: true,
     marginThreshold: 8,
   };
 }
 
-/** Экранная X выделенного (кликнутого) токена: мир × масштаб + сдвиг вида. Без выделения — NaN. */
-export async function selectionScreenX() {
+/** Выделенный (кликнутый) токен на экране: центр и половина ширины. Мир × масштаб + сдвиг вида. */
+export async function selectionOnScreen() {
   const sel = (await OBR.player.getSelection()) || [];
-  if (!sel.length) return NaN;
+  if (!sel.length) return { cx: NaN, cy: NaN, half: 0 };
   const [b, pos, scale] = await Promise.all([OBR.scene.items.getItemBounds(sel), OBR.viewport.getPosition(), OBR.viewport.getScale()]);
-  return b.center.x * scale + pos.x;
+  return { cx: b.center.x * scale + pos.x, cy: b.center.y * scale + pos.y, half: (b.width * scale) / 2 };
+}
+/** Экранная X выделенного токена. Без выделения — NaN. */
+export async function selectionScreenX() {
+  return (await selectionOnScreen()).cx;
 }
 
 // ───────── хранилище браузера (на случай, если оно недоступно — молча живём без него) ─────────

@@ -123,10 +123,12 @@
             e.preventDefault();
             if (!mockState.selection.includes(it.id)) await OBR.player.select([it.id]);
             ctx.style.display = "block";
-            // меню — справа от токена, если влезает, иначе слева; цель не закрываем
-            const right = it.position.x + 50;
-            ctx.style.left = `${right + 255 <= 1000 ? right : it.position.x - 305}px`;
-            ctx.style.top = `${Math.max(8, it.position.y - 40)}px`;
+            // как в Owlbear: меню открывается у курсора (верхний левый угол — в точке клика) и сдвигается
+            // внутрь экрана, если не влезает
+            const m = map.getBoundingClientRect();
+            const x = e.clientX - m.left, y = e.clientY - m.top;
+            ctx.style.left = `${Math.max(8, Math.min(x, m.width - 255 - 16))}px`;
+            ctx.style.top = `${Math.max(8, Math.min(y, m.height - 380))}px`;
             ctx.querySelector("iframe").src = "/tests/menu-preview.html";
           };
           map.append(d);

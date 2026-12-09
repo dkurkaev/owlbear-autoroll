@@ -3,7 +3,7 @@
 //
 // Хиты, максимум, временные хиты и КД живут в Stat Bubbles for D&D: он их и рисует.
 // Мы читаем их оттуда и пишем туда же; в своём состоянии держим только ячейки, умения, концентрацию.
-import { parseSheet, ensureState } from "./engine.js?v=1.8.0";
+import { parseSheet, ensureState } from "./engine.js?v=1.9.0";
 
 export const ID = "dnd-autoroll";
 export const K = {
@@ -214,10 +214,14 @@ export function canUpdate(item, perms, playerId) {
 }
 
 /** Хиты после броска — в Stat Bubbles. */
-export const hpPatch = (state) => ({ health: state.hp.cur, "temporary health": state.hp.temp || 0 });
+// максимум хитов пишем, только когда его поменял эффект («Подмога» +5) — иначе правки мастера в Stat Bubbles важнее
+export const hpPatch = (state) => ({ health: state.hp.cur, "temporary health": state.hp.temp || 0, ...(state._maxChanged ? { "max health": state.hp.max } : {}) });
 
 /** Патч результата: наше состояние + хиты в Stat Bubbles. */
-export const statePatch = (state) => ({ [K.state]: state, [SB]: hpPatch(state) });
+export const statePatch = (state) => {
+  const { _maxChanged, ...clean } = state; // служебная пометка — не в метаданные
+  return { [K.state]: clean, [SB]: hpPatch(state) };
+};
 
 /**
  * Привязка листа к токену: максимум хитов и КД — из листа, текущие хиты сохраняем,
@@ -292,7 +296,10 @@ export function allowRelay(item, patch, from) {
   if (!keys.length || keys.some((k) => !known.has(k))) return false;
   const md = item.metadata || {};
   const fields = (sb, ok) => sb == null || Object.entries(sb).every(([f, v]) => ok.includes(f) && v !== null);
-  if (keys.every((k) => k === K.state || k === SB) && fields(patch[SB], ["health", "temporary health"])) return !!md[K.sheet];
+  // урон, лечение, эффекты — на любом токене с листом; максимум хитов — только вместе с состоянием
+  // (эффект «Подмога» +5), а не сам по себе
+  const hpFields = keys.includes(K.state) ? ["health", "temporary health", "max health"] : ["health", "temporary health"];
+  if (keys.every((k) => k === K.state || k === SB) && fields(patch[SB], hpFields)) return !!md[K.sheet];
   if (!md[K.sheet] || md[K.owner] !== from) return false;
   if (keys.includes(K.name) || (keys.includes(K.owner) && patch[K.owner] !== from)) return false;
   if (keys.includes(K.sheet)) {

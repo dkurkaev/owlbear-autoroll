@@ -1,12 +1,14 @@
 // Панель «Автобросков» (кнопка расширения в левом верхнем углу Owlbear): персонажи, монстры, журнал.
 // В бою панель не нужна: атаки, заклинания и проверки — в меню по правому клику на токене (menu.js).
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.8.0";
-import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.8.0";
-import { searchSpells, spellById, spellOf, spellToAction } from "./spells.js?v=1.8.0";
-import { spellCard } from "./spellcard.js?v=1.8.0";
-import { renderEntry } from "./results.js?v=1.8.0";
-import * as S from "./shared.js?v=1.8.0";
+import * as E from "./engine.js?v=1.9.0";
+import { isLssExport, lssCharacters, lssToSheet } from "./lss.js?v=1.9.0";
+import { searchSpells, spellById, spellOf, spellToAction } from "./spells.js?v=1.9.0";
+import { spellCard } from "./spellcard.js?v=1.9.0";
+import { liveEffects } from "./effects.js?v=1.9.0";
+import { effectChips } from "./fxview.js?v=1.9.0";
+import { renderEntry } from "./results.js?v=1.9.0";
+import * as S from "./shared.js?v=1.9.0";
 
 // ───────────────────────── DOM-помощник ─────────────────────────
 function h(tag, props = {}, ...kids) {
@@ -69,6 +71,32 @@ const parsed = (raw) => S.sheetOf(raw);
 const typeOf = (raw) => parsed(raw).sheet?.type || (String(raw?.type || "").toLowerCase() === "npc" ? "npc" : "pc");
 
 /** Токены на карте с листом этого имени (которыми вы управляете; owner — чьи именно). */
+// ───────── эффекты на токенах: мастер снимает любой (ошибочный или против), игрок — свои ─────────
+const casterState = (id) => ui.combatants.get(id)?.state ?? undefined;
+async function fxApply(make) {
+  try {
+    const r = make();
+    if (r) await S.commitResult(r, ui.me);
+  } catch (e) {
+    flash(e.message, false);
+  }
+  render();
+}
+function fxRows(onMap) {
+  return onMap
+    .filter((c) => c.state)
+    .map((c) =>
+      effectChips(h, liveEffects(c.state, casterState), {
+        label: onMap.length > 1 ? c.name : "эффекты",
+        canRemove: (e) => isGM() || ui.combatants.get(e.byId)?.owner === ui.me.id,
+        canRoll: () => isGM() || c.owner === ui.me.id,
+        onRemove: (e) => fxApply(() => E.removeEffectBy({ by: ui.me.name, target: c, effectId: e.id })),
+        onRoll: (e) => fxApply(() => E.performRepeatSave({ target: c, effectId: e.id })),
+      }),
+    )
+    .filter(Boolean);
+}
+
 function tokensOf(name, owner = null) {
   return [...ui.combatants.values()].filter((c) => c.item.metadata[S.K.sheet]?.name === name && mine(c) && (!owner || c.owner === owner));
 }
@@ -201,7 +229,7 @@ async function toggleShield(raw) {
 async function rest(name, kind, owner = null) {
   const tokens = tokensOf(name, owner).filter((c) => c.sheet);
   for (const c of tokens) {
-    const state = kind === "short" ? E.shortRestState(c.sheet, c.state) : E.restState(c.sheet);
+    const state = kind === "short" ? E.shortRestState(c.sheet, c.state) : E.restState(c.sheet, c.state);
     const title = kind === "short" ? "короткий отдых: умения «до короткого отдыха» восстановлены" : "долгий отдых: хиты, ячейки и умения восстановлены";
     await S.commitResult({ entry: { id: E.uid(), ts: Date.now(), actor: c.name, actorId: c.id, title, icon: kind === "short" ? "☕" : "🌙", lines: [], warns: [] }, states: { [c.id]: state } }, ui.me);
   }
@@ -410,6 +438,7 @@ function card({ name, raw, mode, owner = null, player = "" }) {
     player ? h("div", { class: "who-plays" }, `игрок: ${player}`) : null,
     meta ? h("div", { class: "meta" }, meta) : h("div", { class: "err" }, error),
     hp ? h("div", { class: "hpline" }, hp) : null,
+    ...fxRows(onMap),
     sheet?.shield && mode !== "player"
       ? h(
           "label",

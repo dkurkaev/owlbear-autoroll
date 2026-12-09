@@ -2,9 +2,9 @@
 // Пока окно атаки открыто, карточка показывает последнее заклинание под мышью (его номер окно атаки
 // пишет в spellShowKey); закрылось окно атаки — закрывается и карточка. Длинное описание прокручивается.
 import OBR from "../vendor/obr-sdk.js";
-import * as S from "./shared.js?v=1.8.0";
-import { spellById } from "./spells.js?v=1.8.0";
-import { spellCard } from "./spellcard.js?v=1.8.0";
+import * as S from "./shared.js?v=1.9.0";
+import { spellById } from "./spells.js?v=1.9.0";
+import { spellCard } from "./spellcard.js?v=1.9.0";
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -34,12 +34,12 @@ function show(id) {
   const box = document.getElementById("spell");
   box.replaceChildren(spellCard(h, sp, { onClose: close }));
   box.scrollTop = 0;
-  // высота окна — по карточке, но не выше MAX (дальше — прокрутка внутри)
+  // Высота окна — по карточке, но не выше MAX. Предел самой карточки — настоящая высота окна (CSS 100vh),
+  // а не число из Owlbear: если Owlbear дал окну меньше, текст всё равно прокручивается, а не обрезается.
   requestAnimationFrame(() => {
     const card = box.firstElementChild;
-    card.style.maxHeight = `${MAX - 2}px`;
-    const hgt = Math.min(MAX, Math.ceil(card.getBoundingClientRect().height) + 2);
-    OBR.popover.setHeight(S.SPELL_ID, hgt).catch(() => {});
+    const natural = Math.ceil(card.scrollHeight) + 2;
+    OBR.popover.setHeight(S.SPELL_ID, Math.min(MAX, natural)).catch(() => {});
   });
 }
 

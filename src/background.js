@@ -4,11 +4,13 @@
 // 2) У мастера — применяет изменения, которые игрок не может записать сам (нет прав на токен),
 //    и дописывает в Stat Bubbles хиты/КД токенам, привязанным старой версией.
 // 3) У игрока — показывает мастеру своего персонажа (метаданные игрока в Owlbear): ставит его на карту мастер.
+// 4) У мастера — снимает эффекты концентрации, когда заклинатель её потерял (или его убрали со сцены).
 // Хиты над токенами рисует Stat Bubbles for D&D — мы пишем хиты в его поля и своих подписей не делаем.
 import OBR from "../vendor/obr-sdk.js";
-import { entrySummary } from "./engine.js?v=1.8.0";
-import { toastSide } from "./results.js?v=1.8.0";
-import * as S from "./shared.js?v=1.8.0";
+import { dropEffect, entrySummary } from "./engine.js?v=1.9.0";
+import { isStale } from "./effects.js?v=1.9.0";
+import { toastSide } from "./results.js?v=1.9.0";
+import * as S from "./shared.js?v=1.9.0";
 
 let role = "PLAYER";
 
@@ -95,6 +97,36 @@ async function fillBubbles() {
   }
 }
 
+/**
+ * Мастер: эффекты концентрации кончаются вместе с концентрацией заклинателя (сменил заклинание, сбили уроном,
+ * прервал, ушёл со сцены). Окно атаки и панель такие уже не показывают — здесь их убираем из токенов.
+ */
+let cleaning = false;
+async function cleanEffects() {
+  if (role !== "GM" || cleaning) return;
+  cleaning = true;
+  try {
+    if (!(await OBR.scene.isReady())) return;
+    const items = await OBR.scene.items.getItems((i) => S.isToken(i) && !!i.metadata?.[S.K.sheet]);
+    const cs = new Map(items.map((i) => [i.id, S.toCombatant(i)]));
+    const casterState = (id) => cs.get(id)?.state ?? undefined;
+    const patches = {};
+    for (const [id, c] of cs) {
+      const stale = (c?.state?.effects || []).filter((e) => isStale(e, casterState));
+      if (!stale.length) continue;
+      const s = structuredClone(c.state);
+      for (const e of stale) dropEffect(s, e);
+      patches[id] = S.statePatch(s);
+    }
+    const ids = Object.keys(patches);
+    if (ids.length) await OBR.scene.items.updateItems(ids, (drafts) => drafts.forEach((d) => S.applyPatch(d.metadata, patches[d.id])));
+  } catch (e) {
+    console.warn("[Автоброски] эффекты:", e);
+  } finally {
+    cleaning = false;
+  }
+}
+
 OBR.onReady(async () => {
   role = await OBR.player.getRole();
 
@@ -157,9 +189,10 @@ OBR.onReady(async () => {
   let fillTimer = null;
   OBR.scene.items.onChange(() => {
     clearTimeout(fillTimer);
-    fillTimer = setTimeout(fillBubbles, 400);
+    fillTimer = setTimeout(() => (fillBubbles(), cleanEffects()), 400);
   });
   fillBubbles();
+  cleanEffects();
 
   // Персонаж игрока хранится в браузере; панель меняет его — переопубликуем.
   window.addEventListener("storage", (e) => e.key === S.MY_CHAR_KEY && publishCharacter());

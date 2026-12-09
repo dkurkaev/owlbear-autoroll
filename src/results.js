@@ -1,7 +1,7 @@
 // Карточка результата броска — одна и та же во всплывающем окне над картой (toast.js) и в журнале панели.
 // Строки результата пишет движок (engine.js) обычным текстом; здесь они раскрашиваются:
 // КРИТ, попал/мимо, урон, лечение, успех/провал, имя цели.
-import { entryText } from "./engine.js?v=1.8.0";
+import { entryText } from "./engine.js?v=1.9.0";
 
 /**
  * Где показать окно результатов: у всех — в правом верхнем углу.
@@ -13,6 +13,38 @@ export const TOAST_SPAN = 680; // окно результатов (400 + отс�
 export function toastSide(tokenScreenX, viewportWidth) {
   if (!Number.isFinite(tokenScreenX) || !(viewportWidth > 0)) return "right";
   return tokenScreenX > viewportWidth - TOAST_SPAN ? "left" : "right";
+}
+
+/**
+ * Где поставить карточку заклинания: вплотную к окну по ПКМ — справа от него, а если справа не влезает,
+ * слева. Окно по ПКМ Owlbear открывает у курсора (а курсор — на токене) и сдвигает внутрь экрана;
+ * точку клика расширению не сообщают, поэтому считаем от центра токена с запасом half (клик мог быть
+ * правее или левее центра). Окно в верхней половине экрана — карточка от его верха вниз, в нижней —
+ * от его низа вверх. max — сколько места по высоте (длиннее — прокрутка внутри карточки).
+ * Совсем не влезает рядом (узкий экран) — нижний угол на свободной стороне, как раньше.
+ */
+export const MENU_W = 272; // окно по ПКМ: наше встроенное окно 255 + поля Owlbear
+export const MENU_HEAD = 44; // заголовок окна по ПКМ («Автоброски») над нашим окном
+export function spellCardPlace({ cx, cy, half = 0 }, menuH, vw, vh, cardW = 360) {
+  const M = 12;
+  const GAP = 10;
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !(vw > 0) || !(vh > 0)) return corner();
+  const menuLeft = Math.max(M, Math.min(cx, vw - M - MENU_W));
+  const fullH = MENU_HEAD + menuH;
+  const menuTop = Math.max(M, Math.min(cy, vh - M - fullH));
+  let horizontal, left;
+  if (menuLeft + MENU_W + half + GAP + cardW <= vw - M) (horizontal = "LEFT"), (left = menuLeft + MENU_W + half + GAP);
+  else if (menuLeft - half - GAP - cardW >= M) (horizontal = "RIGHT"), (left = menuLeft - half - GAP);
+  else return corner(toastSide(cx, vw));
+  const down = menuTop + fullH / 2 <= vh / 2;
+  const top = down ? menuTop : menuTop + fullH;
+  return { left, top, horizontal, vertical: down ? "TOP" : "BOTTOM", max: Math.max(160, down ? vh - M - top : top - M) };
+
+  function corner(side = "right") {
+    const w = vw > 0 ? vw : 1280;
+    const h = vh > 0 ? vh : 800;
+    return { left: side === "left" ? 16 : w - 16, top: h - 16, horizontal: side === "left" ? "LEFT" : "RIGHT", vertical: "BOTTOM", max: Math.max(200, Math.round(h * 0.62)) };
+  }
 }
 
 /** Тип записи по её значку — от него цвет полосы слева. */

@@ -6,10 +6,12 @@
 //  • выделили сначала своего, потом Shift+клик по целям — ходит первый выделенный;
 //  • ⇄ меняет местами: цель становится атакующим, а атакующий — целью.
 import OBR from "../vendor/obr-sdk.js";
-import * as E from "./engine.js?v=1.8.0";
-import * as S from "./shared.js?v=1.8.0";
-import { toastSide } from "./results.js?v=1.8.0";
-import { spellOf } from "./spells.js?v=1.8.0";
+import * as E from "./engine.js?v=1.9.0";
+import * as S from "./shared.js?v=1.9.0";
+import { spellCardPlace } from "./results.js?v=1.9.0";
+import { spellOf, withSpellFx } from "./spells.js?v=1.9.0";
+import { liveEffects } from "./effects.js?v=1.9.0";
+import { effectChips } from "./fxview.js?v=1.9.0";
 
 const st = {
   me: null,
@@ -22,6 +24,7 @@ const st = {
   forced: null, // после ⇄: { actor, targets, sel }
   areas: [], // шаблоны AoE Shapes на карте
   aoe: false, // цели — все внутри последнего шаблона
+  choosing: null, // заклинание с выбором («Защита от энергии»): его варианты раскрыты под строкой
 };
 
 function h(tag, props = {}, ...kids) {
@@ -62,7 +65,7 @@ function resolve() {
   const cs = new Map();
   for (const it of st.items) {
     const c = S.toCombatant(it);
-    if (c?.sheet) cs.set(it.id, c);
+    if (c?.sheet) cs.set(it.id, withSpellFx(c.sheet) && c);
   }
   return S.resolveAttack({ sel: st.sel, cs, items, me: { id: st.me.id, gm: isGM() }, active: S.store.get(S.actorKey(), null), forced: st.forced, aoe: aoeIds() });
 }
@@ -74,13 +77,13 @@ function setActive(id) {
   st.riderExtra.clear();
 }
 
-async function run(make) {
+async function run(make, { needActor = true } = {}) {
   if (st.busy) return;
   st.busy = true;
   try {
     await load(); // свежие ХП и ячейки прямо перед броском
     const ctx = resolve();
-    if (!ctx.actor) return;
+    if (needActor && !ctx.actor) return;
     const res = make(ctx);
     if (!res) return;
     for (const r of [res].flat()) await S.commitResult(r, st.me);
@@ -95,10 +98,10 @@ async function run(make) {
   }
 }
 
-const act = (name) =>
+const act = (name, choice = 0) =>
   run(({ actor, targets }) => {
     const riders = [...st.riderSel].map(([rider, level]) => ({ rider, level, extra: st.riderExtra.has(rider) }));
-    const res = E.performAction({ actor, targets, actionName: name, mode: st.mode, riders });
+    const res = E.performAction({ actor, targets, actionName: name, mode: st.mode, riders, choice });
     // попал — добавка потрачена, выбор сбрасываем; промах — ячейка цела, выбор остаётся на следующий удар
     if (res.ridersUsed) (st.riderSel.clear(), st.riderExtra.clear());
     return res;
@@ -196,9 +199,9 @@ function svgIcon(name) {
 }
 
 // ───────── карточка заклинания при наведении (spell.html) ─────────
-// Наведение на заклинание открывает карточку в нижнем углу на свободной стороне экрана (окно по ПКМ Owlbear
-// рисует поверх всплывающих окон); дальше она показывает последнее заклинание под мышью, пока открыто окно
-// атаки. Наведение на атаку или способность, смена вкладки — карточка закрывается.
+// Наведение на заклинание открывает карточку вплотную к окну по ПКМ (справа, а если не влезает — слева;
+// поверх него нельзя: Owlbear рисует окно по ПКМ над всплывающими окнами); дальше она показывает последнее
+// заклинание под мышью, пока открыто окно атаки. Наведение на атаку или способность, смена вкладки — закрывается.
 const card = { timer: null, open: false };
 function hoverSpell(sp) {
   clearTimeout(card.timer);
@@ -207,10 +210,11 @@ function hoverSpell(sp) {
 async function showCard(sp) {
   S.store.set(S.spellShowKey(), { id: sp.id, at: Date.now() });
   if (card.open) return; // открытая карточка сама переключится по записи выше
-  const [vw, vh] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
-  const side = toastSide(await S.selectionScreenX(), vw);
+  const [vw, vh, tok] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight(), S.selectionOnScreen()]);
+  // рядом с окном по ПКМ: его высота — наша (Owlbear подгоняет окно под fitHeight), клик — на токене
+  const place = spellCardPlace({ ...tok, half: Math.min(tok.half, 40) }, window.innerHeight, vw, vh, S.SPELL_WIDTH);
   card.open = true;
-  await OBR.popover.open(S.spellConfig(vw, vh, side, sp.id));
+  await OBR.popover.open(S.spellConfig(place, sp.id));
 }
 function hideCard() {
   clearTimeout(card.timer);
@@ -225,20 +229,33 @@ function actionButton(actor, a) {
   const noSlot = a.level && actor.sheet.slots[a.level] != null && E.slotsLeft(actor.sheet, actor.state, a.level) <= 0;
   const full = E.describeAction(a, actor.sheet);
   const sp = a.spell ? spellOf(a) : null;
-  return h(
+  // заклинание с выбором варианта: первое нажатие раскрывает варианты, сотворение — по варианту
+  const choose = a.fx?.choose?.length ? a.fx.choose : null;
+  const open = choose && st.choosing === a.name;
+  const row = h(
     "button",
     {
-      class: `act-row ${left === 0 || noSlot ? "spent" : ""}`,
+      class: `act-row ${left === 0 || noSlot ? "spent" : ""} ${open ? "open" : ""}`,
       title: sp ? null : `${a.name}: ${full}${a.note ? `\n${a.note}` : ""}`,
       disabled: st.busy,
-      onclick: () => act(a.name),
+      "aria-expanded": choose ? String(!!open) : null,
+      onclick: () => (choose ? ((st.choosing = open ? null : a.name), render()) : act(a.name)),
       onmouseenter: () => (sp ? hoverSpell(sp) : hideCard()),
       onmouseleave: () => clearTimeout(card.timer),
     },
     h("span", { class: "nm" }, a.name),
     left != null ? h("span", { class: "uses" }, `${left}/${a.uses}`) : null,
-    h("span", { class: "br" }, E.briefAction(a)),
+    h("span", { class: "br" }, choose ? `${E.briefAction(a) ? E.briefAction(a) + " · " : ""}выбор ▾` : E.briefAction(a)),
   );
+  if (!open) return row;
+  return [
+    row,
+    h(
+      "div",
+      { class: "choose-row" },
+      choose.map((o, i) => h("button", { class: "chip-btn", title: o.text || o.label, disabled: st.busy, onclick: () => ((st.choosing = null), act(a.name, i)) }, o.label)),
+    ),
+  ];
 }
 
 /** Ячейки круга: точки и −/+ — потратить или вернуть ячейку вручную (особые умения вроде атак лютней). */
@@ -289,6 +306,47 @@ function spellsView(actor) {
     if (list.length) out.push(h("div", { class: "list" }, list.map((a) => actionButton(actor, a))));
   }
   return out;
+}
+
+// ───────── эффекты на токенах (Благословение, паралич, Огонь фей…) ─────────
+const combatantById = (id) => {
+  const it = st.items.find((i) => i.id === id);
+  return it ? S.toCombatant(it) : null;
+};
+/** Состояние заклинателя — проверить, держит ли он ещё концентрацию (нет на сцене — эффект кончился). */
+const casterState = (id) => combatantById(id)?.state ?? undefined;
+const ownsToken = (id) => combatantById(id)?.owner === st.me.id;
+
+function fxRemove(bearerId, e) {
+  run(
+    () => {
+      const c = combatantById(bearerId);
+      return c?.sheet ? E.removeEffectBy({ by: st.me.name, target: c, effectId: e.id }) : null;
+    },
+    { needActor: false },
+  );
+}
+function fxRoll(bearerId, e) {
+  run(
+    () => {
+      const c = combatantById(bearerId);
+      return c?.sheet ? E.performRepeatSave({ target: c, effectId: e.id }) : null;
+    },
+    { needActor: false },
+  );
+}
+/** Значки эффектов носителя: снять — мастер или заклинатель; повторный бросок — мастер или хозяин носителя. */
+function fxRow(c, label) {
+  if (!c?.state) return null;
+  const live = liveEffects(c.state, casterState);
+  return effectChips(h, live, {
+    label,
+    busy: st.busy,
+    canRemove: (e) => isGM() || ownsToken(e.byId),
+    canRoll: () => isGM() || c.owner === st.me.id,
+    onRemove: (e) => fxRemove(c.id, e),
+    onRoll: (e) => fxRoll(c.id, e),
+  });
 }
 
 const TAB_KEY = "qf-menu-tab";
@@ -347,9 +405,13 @@ function render() {
 
   if (!actor) {
     app.replaceChildren(
-      head,
-      tgt,
-      h("p", { class: "hint" }, gm ? "Выберите, кто атакует, или нажмите ⇄." : "Ваш персонаж ещё не на карте — его ставит мастер."),
+      ...[
+        head,
+        tgt,
+        // эффекты на цели видны и без атакующего: мастер может снять ошибочный
+        ...targets.filter((t) => t.sheet).slice(0, 3).map((t) => fxRow(t, targets.length > 1 ? t.name : "цель")),
+        h("p", { class: "hint" }, gm ? "Выберите, кто атакует, или нажмите ⇄." : "Ваш персонаж ещё не на карте — его ставит мастер."),
+      ].filter(Boolean),
     );
     return fitHeight();
   }
@@ -372,10 +434,16 @@ function render() {
   const body =
     tab === "spells" ? spellsView(actor) : tab === "abilities" ? listView(actor, lists.abilities, "Способностей нет.") : [ridersView(actor), listView(actor, lists.weapons, "Атак нет.")];
 
+  // эффекты на целях (до трёх) и на атакующем
+  const fxTargets = targets.filter((t) => t.sheet).slice(0, 3).map((t) => fxRow(t, targets.length > 1 ? t.name : "цель"));
+  const fxActor = targets.some((t) => t.id === actor.id) ? null : fxRow(actor, gm ? actor.name : "вы");
+
   app.replaceChildren(
     ...[
       head,
       tgt,
+      ...fxTargets,
+      fxActor,
       h(
         "div",
         { class: "bar" },

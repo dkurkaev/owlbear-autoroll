@@ -40,3 +40,21 @@ test("окно результатов — у всех справа; слева, 
   assert.equal(toastSide(700, 1920), "right"); // середина широкого экрана: окно по ПКМ до угла не достаёт
   assert.equal(toastSide(1100, 1400), "left"); // токен у правого края — окно по ПКМ закрыло бы результат
 });
+
+test("карточка заклинания — вплотную к окну по ПКМ: справа, у правого края — слева, внизу экрана — вверх", async () => {
+  const { spellCardPlace, MENU_W } = await import("../src/results.js");
+  // окно по ПКМ слева вверху — карточка справа от него, от его верха вниз
+  const a = spellCardPlace({ cx: 300, cy: 200, half: 40 }, 300, 1600, 900);
+  assert.deepEqual([a.horizontal, a.vertical, a.left, a.top, a.max], ["LEFT", "TOP", 300 + MENU_W + 40 + 10, 200, 900 - 12 - 200]);
+  // у правого края — слева от окна по ПКМ (Owlbear сдвигает окно внутрь экрана)
+  const b = spellCardPlace({ cx: 1400, cy: 200, half: 40 }, 300, 1600, 900);
+  assert.equal(b.horizontal, "RIGHT");
+  assert.equal(b.left, 1600 - 12 - MENU_W - 40 - 10);
+  // в нижней половине — от низа окна по ПКМ вверх, места почти на весь экран
+  const c = spellCardPlace({ cx: 300, cy: 700, half: 40 }, 300, 1600, 900);
+  assert.equal(c.vertical, "BOTTOM");
+  assert.ok(c.max > 800);
+  // узкий экран — рядом не влезает: нижний угол, как окно результатов
+  assert.equal(spellCardPlace({ cx: 300, cy: 200 }, 300, 700, 900).vertical, "BOTTOM");
+  assert.equal(spellCardPlace({ cx: NaN, cy: NaN }, 300, 1600, 900).horizontal, "RIGHT");
+});

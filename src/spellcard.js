@@ -1,8 +1,10 @@
 // Карточка заклинания: свойства, механика и полное описание.
 // Одна и та же — во всплывающем окне при наведении в окне атаки (spell.html) и в панели («Заклинания» → развернуть).
 // Описания — перевод SRD 5.1 (cyborgsandmages; Long Story Short), CC BY-NC-SA 4.0 — см. src/spells-text.js.
-import { SPELL_TEXT } from "./spells-text.js?v=1.8.0";
-import { spellOf } from "./spells.js?v=1.8.0";
+import { SPELL_TEXT } from "./spells-text.js?v=1.9.0";
+import { spellOf } from "./spells.js?v=1.9.0";
+import { spellEffect } from "./spell-effects.js?v=1.9.0";
+import { effectText } from "./effects.js?v=1.9.0";
 
 export { spellOf };
 
@@ -21,10 +23,18 @@ export function mechanics(sp) {
   if (sp.temp) main.push(`временные хиты ${sp.temp.replace(/\[MOD\]/g, "мод.")}`);
   if (sp.roll) main.push(`бросок ${sp.roll}`);
   if (main.length) out.push(main.join(" · "));
-  if (sp.effect) out.push(sp.effect);
+  if (sp.effect && !spellEffect(sp.en)) out.push(sp.effect); // есть эффект на токене — он ниже, полнее
   if (sp.scale) out.push("заговор: урон растёт на 5, 11 и 17 уровне");
   if (sp.beams) out.push("заговор: больше разрядов на 5, 11 и 17 уровне");
   if (sp.upcast) out.push(`выше ${sp.level} круга: +${sp.upcast} за каждый круг`);
+  // что останется на цели и будет учтено в бросках (src/spell-effects.js)
+  const eff = spellEffect(sp.en);
+  if (eff) {
+    const when = { cast: "", hit: "при попадании: ", fail: "при провале: " };
+    const one = (v) => (v?.fx || v?.choose ? `${when[v.on || "cast"] || ""}${v.choose ? `на выбор — ${v.choose.map((o) => o.label).join(", ")}` : v.text || effectText({ fx: v.fx })}` : "");
+    const txt = eff.ally || eff.enemy ? [eff.ally && `союзнику: ${one(eff.ally)}`, eff.enemy && `противнику: ${one(eff.enemy)}`].filter(Boolean).join("; ") : one(eff);
+    if (txt) out.push(`на токене: ${txt}`);
+  }
   return out;
 }
 

@@ -219,6 +219,17 @@ html:has(.menu-body), .menu-body { background: transparent; }
 #menu .swap:disabled { opacity: 0.35; cursor: default; }
 #menu .tgt-row { justify-content: space-between; }
 #menu .tgt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* эффекты на токене: «цель: [Огонь фей ×] [Парализован 🎲 ×]» — красные вредные, зелёные полезные */
+.fx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; }
+.fx-who { flex: none; font-size: 10.5px; color: var(--fg2); margin-right: 2px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 1px 3px 1px 7px; border-radius: 999px; font-size: 11px; line-height: 16px; border: 1px solid transparent; cursor: default; }
+.fx-chip.good { background: color-mix(in srgb, var(--ok) 20%, transparent); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.fx-chip.bad { background: color-mix(in srgb, var(--danger) 20%, transparent); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.fx-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2px; }
+.fx-btn { flex: none; width: 16px; height: 16px; padding: 0; border: none; border-radius: 50%; background: none; font-size: 11px; line-height: 16px; color: var(--fg); opacity: 0.75; }
+.fx-btn:hover { opacity: 1; background: var(--chip); }
+.fx-chip:only-child, .fx-chip:first-child { padding-left: 7px; }
+
 /* одна строка: три d20 (помеха / обычно / преимущество) и вкладки значками */
 #menu .bar { display: flex; align-items: stretch; gap: 6px; }
 #menu .ico { display: inline-flex; width: 16px; height: 16px; }
@@ -248,6 +259,9 @@ html:has(.menu-body), .menu-body { background: transparent; }
 #menu .act-row .uses { flex: none; font-size: 10px; color: var(--fg2); }
 #menu .act-row .br { flex: 0 1 auto; margin-left: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--fg2); }
 #menu .act-row.spent { opacity: 0.5; }
+#menu .act-row.open { border-color: var(--accent); }
+/* варианты заклинания на выбор: «огонь · холод · …» под строкой */
+#menu .choose-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 3px 8px; }
 #menu .lvl { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; font-size: 10.5px; color: var(--fg2); text-transform: uppercase; letter-spacing: 0.05em; }
 #menu .dots { letter-spacing: 1px; color: var(--fg); text-transform: none; }
 /* ячейки круга: − ●●○ + (потратить/вернуть вручную) */
@@ -271,7 +285,8 @@ html:has(.menu-body), .menu-body { background: transparent; }
 /* ───────── карточка заклинания (окно при наведении в окне атаки и «развернуть» в панели) ───────── */
 html:has(.spell-body), .spell-body { background: transparent; overflow: hidden; }
 #spell { padding: 1px; }
-.spell-body .spell-card { overflow-y: auto; background: color-mix(in srgb, var(--bg) 96%, black); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); }
+/* карточка не выше окна (100vh — высота окна карточки) и прокручивается колёсиком; полоса прокрутки видна */
+.spell-body .spell-card { max-height: calc(100vh - 2px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--fg2) transparent; background: color-mix(in srgb, var(--bg) 96%, black); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); }
 .spell-card { padding: 10px 12px; font-size: 12.5px; line-height: 1.45; }
 .spell-card header { display: flex; align-items: flex-start; gap: 8px; }
 .spell-card .sc-title { flex: 1; min-width: 0; }

@@ -263,7 +263,7 @@ try {
   await panel(pl, "p04-player-card-onmap");
   await click(pl, "#app .card button", "Заклинания");
   await panel(pl, "p05-player-spells-empty");
-  for (const q of ["Лечение ран", "Благословение", "Псевдожизнь", "Огненный снаряд", "Палящий луч"]) {
+  for (const q of ["Лечение ран", "Благословение", "Псевдожизнь", "Огненный снаряд", "Палящий луч", "Защита от энергии"]) {
     await pl.$eval("#app input.search", (el, v) => ((el.value = v), el.dispatchEvent(new Event("input"))), q);
     await wait(120);
     await pl.$$eval("#app .spell", (rows, v) => rows.find((r) => r.textContent.replace("▸", "").startsWith(v))?.querySelector("button.add")?.click(), q);
@@ -318,6 +318,37 @@ try {
   await menu(pl, f, "m05-player-menu-spells");
   await click(f, "button.act-row", "Благословение");
   await menu(pl, f, "m06-player-menu-concentration");
+  // эффект на цели: значок в окне атаки (у игрока-заклинателя — с ×) и в карточке у мастера
+  await wait(500);
+  const fxChips = await f.$$eval("#menu .fx-chip", (cs) => cs.map((c) => ({ t: c.textContent, x: !!c.querySelector(".fx-btn") })));
+  if (!fxChips.some((c) => c.t.includes("Благословение"))) issues.push(`m06c: на цели нет значка «Благословение» (${JSON.stringify(fxChips)})`);
+  else if (!fxChips.find((c) => c.t.includes("Благословение")).x) issues.push("m06c: заклинатель не может снять свой эффект (нет ×)");
+  await menu(pl, f, "m06c-player-menu-effect");
+  // заклинание с выбором: нажатие раскрывает варианты, вариант — сотворяет
+  await click(f, "button.act-row", "Защита от энергии");
+  const opts = await f.$$eval("#menu .choose-row .chip-btn", (bs) => bs.map((b) => b.textContent));
+  if (!opts.includes("огонь")) issues.push(`m06d: у «Защиты от энергии» нет вариантов (${JSON.stringify(opts)})`);
+  await menu(pl, f, "m06d-player-menu-choose");
+  await click(f, "#menu .choose-row .chip-btn", "огонь");
+  await wait(700);
+  const afterChoose = await f.$$eval("#menu .fx-chip", (cs) => cs.map((c) => c.textContent));
+  if (!afterChoose.some((t) => t.includes("Защита от энергии: огонь"))) issues.push(`m06d: выбранный вариант не наложен (${JSON.stringify(afterChoose)})`);
+  await gm.bringToFront();
+  await wait(500);
+  await click(gm, ".tab", "Монстры");
+  await wait(300);
+  // новая концентрация барда («Защита от энергии») сняла «Благословение» — у мастера только новый эффект
+  const gmFx = await gm.$$eval("#app .fx-chip", (cs) => cs.map((c) => c.textContent));
+  if (!gmFx.some((t) => t.includes("Защита от энергии"))) issues.push(`g08: у мастера в карточке нет эффекта «Защита от энергии» (${JSON.stringify(gmFx)})`);
+  if (gmFx.some((t) => t.includes("Благословение"))) issues.push("g08: «Благословение» осталось после смены концентрации");
+  await panel(gm, "g08-gm-effects");
+  // мастер против — снимает
+  await gm.$$eval("#app .fx-chip", (cs) => cs.find((c) => c.textContent.includes("Защита от энергии"))?.querySelector(".fx-btn")?.click());
+  await wait(900);
+  if ((await gm.$$eval("#app .fx-chip", (cs) => cs.map((c) => c.textContent))).some((t) => t.includes("Защита от энергии"))) issues.push("g08: эффект не снялся у мастера");
+  await click(gm, ".tab", "Персонажи");
+  await pl.bringToFront();
+  await wait(400);
   // наведение на заклинание — карточка с описанием в нижнем углу, не под окном по ПКМ
   await pl.evaluate(() => window.__OBR_MOCK__.popover.close("dnd-autoroll/toast"));
   await f.$$eval("button.act-row", (bs) => bs.find((b) => b.textContent.startsWith("Огненный снаряд")).dispatchEvent(new MouseEvent("mouseenter")));
@@ -327,12 +358,15 @@ try {
     if (!p) return null;
     const r = p.getBoundingClientRect(), c = document.getElementById("ctx").getBoundingClientRect(), m = document.getElementById("map").getBoundingClientRect();
     const overlap = r.x < c.x + c.width && c.x < r.x + r.width && r.y < c.y + c.height && c.y < r.y + r.height;
-    return { overlap, bottomGap: m.bottom - r.bottom, rect: r.toJSON() };
+    const gapX = r.x >= c.x + c.width ? r.x - (c.x + c.width) : c.x - (r.x + r.width); // расстояние по горизонтали
+    const sideBySide = r.y < c.y + c.height && c.y < r.y + r.height; // стоят рядом, а не выше/ниже
+    return { overlap, gapX, sideBySide, inMap: r.top >= m.top - 1 && r.bottom <= m.bottom + 1, rect: r.toJSON() };
   });
   if (!sc) issues.push("s01: карточка заклинания не открылась при наведении");
   else {
     if (sc.overlap) issues.push("s01: карточка заклинания под окном по ПКМ");
-    if (sc.bottomGap > 40) issues.push(`s01: карточка не в нижнем углу (${Math.round(sc.bottomGap)}px от низа)`);
+    if (!sc.sideBySide || sc.gapX > 80) issues.push(`s01: карточка не рядом с окном по ПКМ (зазор ${Math.round(sc.gapX)}px)`);
+    if (!sc.inMap) issues.push("s01: карточка вылезает за экран");
     const sf = pl.frames().find((x) => x.url().includes("spell-preview"));
     const txt = await sf.$eval(".spell-card", (e) => e.innerText);
     if (!/Огненный снаряд/.test(txt) || !/огнём|урона/.test(txt)) issues.push("s01: в карточке нет описания «Огненного снаряда»");
@@ -341,6 +375,16 @@ try {
     await pl.screenshot({ path: join(OUT, "s01-spell-card-hover-map.png"), clip: mapBox });
     await pl.screenshot({ path: join(OUT, "s01-spell-card.png"), clip: { x: sc.rect.x - 8, y: sc.rect.y - 8, width: sc.rect.width + 16, height: sc.rect.height + 16 } });
     shots.push("s01-spell-card-hover-map", "s01-spell-card");
+    // длинное описание прокручивается колёсиком и не обрезается окном
+    const scr = await sf.$eval(".spell-card", (e) => ({ sh: e.scrollHeight, ch: e.clientHeight, bottom: e.getBoundingClientRect().bottom, vh: innerHeight }));
+    if (scr.bottom > scr.vh + 1) issues.push(`s01: карточка выше своего окна (${Math.round(scr.bottom)} > ${scr.vh}) — низ обрезан`);
+    if (scr.sh > scr.ch + 2) {
+      await pl.mouse.move(sc.rect.x + sc.rect.width / 2, sc.rect.y + sc.rect.height / 2);
+      await pl.mouse.wheel({ deltaY: 300 });
+      await wait(300);
+      if (!((await sf.$eval(".spell-card", (e) => e.scrollTop)) > 0)) issues.push("s01: длинное описание не прокручивается колёсиком");
+      await sf.$eval(".spell-card", (e) => (e.scrollTop = 0));
+    }
     // другое заклинание — карточка переключается; вкладка атак — закрывается
     await f.$$eval("button.act-row", (bs) => bs.find((b) => b.textContent.startsWith("Лечение ран")).dispatchEvent(new MouseEvent("mouseenter")));
     await wait(900);
